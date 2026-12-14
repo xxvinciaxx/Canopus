@@ -1,0 +1,94 @@
+# redmi-watch-5-esim-3.110.078 — REDMI Watch 5 eSIM (o65m, XRING T1) firmware 3.110.078
+# Static recovery from unpacked vela_ap.bin (base 0x605C0000); device not probed.
+schema = 1
+target_id = "redmi-watch-5-esim-3.110.078"
+family = "redmi-watch-5-esim"
+rust_module = "redmi_watch_5_esim_3_110_078"
+static_test_abi = true
+device_family = "redmi-watch"
+device_model = "REDMI Watch 5 eSIM"
+board_revision = "o65m"
+os_family = "nuttx-derived"
+architecture = "armv8-m.main"
+cpu = "cortex-m33"
+instruction_set = "thumb2"
+endianness = "little"
+float_abi = "hard"
+loader = "nuttx-modlib-elf32-rel"
+firmware_sha256 = "5854008a0df5e2d2a04e0dc1187403bcbf56c7b0254d6c5d589cbb311457f400"
+firmware_version = "3.110.078"
+firmware_build = "3.110.078"
+identity_terminator = "line"
+module_abi = 1
+relocation_profile = "xring-t1-unverified-v1"
+revision = 1
+
+firmware_address_ranges = [
+  { base = 0x605C0000, size = 0x014F6000 },
+]
+
+capabilities = []
+
+[loader_profile]
+elf_class = 32
+elf_machine = "ARM"
+elf_type = "ET_REL"
+endianness = "little"
+constructor_discovery = "init_array"
+symbol_imports = "none"
+max_size = 0
+alignment = 4
+module_name_rules = "must match ^[a-zA-Z0-9_]+$; passed as argv[2] to insmod"
+load_command = "insmod <path> <name>"
+unload_command = "rmmod <name>"
+persistent_autoload = false
+
+[[loader_profile.relocations]]
+name = "R_ARM_NONE"
+arm_type = 0
+notes = "no-op; accepted"
+[[loader_profile.relocations]]
+name = "R_ARM_ABS32"
+arm_type = 2
+notes = "static candidate; device gate pending"
+[[loader_profile.relocations]]
+name = "R_ARM_REL32"
+arm_type = 23
+notes = "static candidate; device gate pending"
+[[loader_profile.relocations]]
+name = "R_ARM_TARGET1"
+arm_type = 38
+notes = "handled with ABS32 semantics"
+[[loader_profile.relocations]]
+name = "R_ARM_PREL31"
+arm_type = 42
+notes = "static candidate; device gate pending"
+[[loader_profile.relocations]]
+name = "R_ARM_THM_MOVW_ABS_NC"
+arm_type = 47
+notes = "static candidate; device gate pending"
+[[loader_profile.relocations]]
+name = "R_ARM_THM_MOVT_ABS"
+arm_type = 48
+notes = "static candidate; device gate pending"
+[[loader_profile.relocations]]
+name = "R_ARM_THM_CALL"
+arm_type = 10
+notes = "intra-module Thumb BL; device gate pending"
+[[loader_profile.relocations]]
+name = "R_ARM_THM_JUMP24"
+arm_type = 30
+notes = "intra-module Thumb conditional branch; device gate pending"
+
+[provenance]
+source_repo = "miwear.watch.o65m_v3.110.078_full_5ad78156"
+source_findings = [
+  "Outer OTA ZIP SHA-256 5ad781562380974ce79df192ae01f86af52cccc1d36c5d15fb1484bd7372c0ed unpacked to 33 images; version.txt = o65m_20260810230812.pac.",
+  "vela_ap.bin is 21,979,136 bytes (0x014F6000), SHA-256 5854008a0df5e2d2a04e0dc1187403bcbf56c7b0254d6c5d589cbb311457f400, mapped at 0x605C0000 per vela_mmap.bin and literal-pool XREFs (MSP=0x61C56210, Reset_Handler=0x60610471).",
+  "NuttX VFS, heap, clock_gettime, modlib insmod/rmmod/modhandle, register_driver/unregister_driver, uORB, launcher, and MIwear LVGL v9 symbols recovered statically from embedded symtab wrappers and Thumb-2 disassembly.",
+  "Goodix GH3026 PPG / HR pipeline splits across AON Sensor Hub (vela_sensor.bin: GoodixHeartRate, prs_rri) and AP (vela_ap.bin: uORB /dev/uorb/sensor_ppgq0 40-byte samples, sensor_hbeat0 16-byte samples, handle_ppg_topic0, algo_heartrate).",
+  "Every symbol is restricted/STATIC_RECOVERED/PENDING with proof.device=not_probed."
+]
+import_date = "2026-12-07"
+maintainer = "canopus-o65m-port"
+reviewers = []

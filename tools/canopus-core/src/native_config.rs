@@ -109,10 +109,13 @@ pub fn render(pack: &TargetPack, config: &NativeConfig) -> String {
         pack.target_id, pack.firmware_sha256
     );
     for (name, value) in &config.addresses {
-        out.push_str(&format!("#define {name} 0x{value:08X}u\n"));
+        out.push_str(&format!("#ifndef {name}\n#define {name} 0x{value:08X}u\n#endif\n"));
     }
-    if pack.target_id == "redmi-watch-6-3.100.043" {
-        // Exact P65 lifecycle layouts: EVID-UI-P65-FONT-LIFECYCLE-001.
+    if matches!(
+        pack.target_id.as_str(),
+        "redmi-watch-6-3.100.043" | "redmi-watch-5-esim-3.110.078"
+    ) {
+        // Exact P65/O65M lifecycle layouts: EVID-UI-P65-FONT-LIFECYCLE-001 / EVID-UI-O65M-FONT-LIFECYCLE-001.
         out.push_str("#define FW_UI_FONT_DISPLAY_NEXT_OFFSET 788u\n\
 #define FW_UI_FONT_DISPLAY_LAYER_OFFSET 672u\n\
 #define FW_UI_FONT_UNIT_DISPATCH_OFFSET 12u\n\
@@ -123,6 +126,7 @@ pub fn render(pack: &TargetPack, config: &NativeConfig) -> String {
         "xiaomi-band-11-4.100.179" => Some("EVID-UI-4179-LAYOUT-INPUT-001"),
         "xiaomi-band-11-4.100.188" => Some("EVID-UI-4188-LAYOUT-INPUT-001"),
         "redmi-watch-6-3.100.043" => Some("EVID-STATIC-P65-002"),
+        "redmi-watch-5-esim-3.110.078" => Some("EVID-UI-O65M-FONT-LIFECYCLE-001"),
         _ => None,
     };
     if let Some(evidence) = layout_input_evidence {
@@ -144,13 +148,19 @@ pub fn render(pack: &TargetPack, config: &NativeConfig) -> String {
             out.push_str("#define FW_UI_STYLE_OPA 95u\n");
         }
         out.push_str("#define FW_UI_STYLE_CLIP_CORNER 45u\n");
-        if pack.target_id == "redmi-watch-6-3.100.043" {
-            out.push_str("/* Exact P65 lv_obj_delete dispatches event 35. */\n#define FW_UI_FONT_EVENT_DELETE 35u\n");
+        if matches!(
+            pack.target_id.as_str(),
+            "redmi-watch-6-3.100.043" | "redmi-watch-5-esim-3.110.078"
+        ) {
+            out.push_str("/* Exact P65/O65M lv_obj_delete dispatches event 35. */\n#define FW_UI_FONT_EVENT_DELETE 35u\n");
         } else {
             out.push_str("#define FW_UI_FONT_EVENT_DELETE 36u\n");
         }
-        if pack.target_id == "redmi-watch-6-3.100.043" {
-            // MIwear v9 private layout on p65: the page title keeps its icon at
+        if matches!(
+            pack.target_id.as_str(),
+            "redmi-watch-6-3.100.043" | "redmi-watch-5-esim-3.110.078"
+        ) {
+            // MIwear v9 private layout on p65/o65m: the page title keeps its icon at
             // +0x34 and its label at +0x38, the list item keeps the trailing
             // widget at +0x70, and lv_img_create takes one options argument.
             out.push_str(
@@ -158,6 +168,12 @@ pub fn render(pack: &TargetPack, config: &NativeConfig) -> String {
 #define FW_LVX_TITLE_LABEL_OFFSET 56u\n\
 #define FW_LVX_LIST_TRAILING_OFFSET 112u\n\
 #define FW_UI_IMAGE_CREATE_THEME_ARG 1u\n",
+            );
+        }
+        if pack.target_id.as_str() == "redmi-watch-5-esim-3.110.078" {
+            out.push_str(
+                "/* o65m lvx_list_item_event @ 0x60b3b94c forwards input events 1..8 from item to trailing (+112). */\n\
+#define FW_LVX_LIST_ITEM_FORWARDS_TRAILING 1u\n",
             );
         }
     }

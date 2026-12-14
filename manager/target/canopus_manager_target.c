@@ -88,7 +88,7 @@ struct canopus_target_page {
     page_create_fn on_create;                 /* +0x4c */
     page_lifecycle_fn on_resume;              /* +0x50 */
     page_foreground_data_fn on_foreground_data; /* +0x54 */
-#if defined(CANOPUS_MGR_V8_RECORDS)
+#if defined(CANOPUS_MGR_V8_RECORDS) && !defined(CANOPUS_MGR_V9_PAGE_CALLBACKS)
     page_lifecycle_fn on_pause;               /* +0x58 */
     page_lifecycle_fn on_destroy;             /* +0x5c */
     page_lifecycle_fn on_ui_destroy;          /* +0x60 */
@@ -107,7 +107,7 @@ struct canopus_target_page {
     page_system_back_fn extension_callback_104; /* +0x68 */
     void *extension_callback_108;              /* +0x6c */
     void *extension_callback_112;              /* +0x70 */
-#if defined(CANOPUS_MGR_BAND11)
+#if defined(CANOPUS_MGR_BAND11) && !defined(CANOPUS_MGR_V8_RECORDS)
     void *extension_callback_116;              /* +0x74 */
 #endif
 #endif
@@ -272,7 +272,7 @@ _Static_assert(offsetof(struct canopus_target_page, on_create) == 76,
                "page create offset");
 _Static_assert(offsetof(struct canopus_target_page, extension_callback_104) == 104,
                "page system back offset");
-#if defined(CANOPUS_MGR_V8_RECORDS)
+#if defined(CANOPUS_MGR_V8_RECORDS) && !defined(CANOPUS_MGR_V9_PAGE_CALLBACKS)
 _Static_assert(offsetof(struct canopus_target_page, on_pause) == 88,
                "page pause offset");
 _Static_assert(offsetof(struct canopus_target_page, on_destroy) == 92,
@@ -1580,7 +1580,7 @@ static void launcher_entry_init(struct canopus_target_launcher_entry *entry,
         if (module_page_back_completed_phase() != 0u) {
             page->extension_callback_104 = module_page_system_back;
         }
-#if defined(CANOPUS_MGR_V8_RECORDS)
+#if defined(CANOPUS_MGR_V8_RECORDS) && !defined(CANOPUS_MGR_V9_PAGE_CALLBACKS)
         page->on_destroy = module_page_on_destroy;
 #else
         page->on_ui_destroy = module_page_on_destroy;
@@ -1821,7 +1821,10 @@ int canopus_manager_native_notify(const char *source, const char *title, const c
 #endif /* CANOPUS_MGR_BAND11 */
 }
 
-static void __attribute__((constructor, used)) canopus_manager_target_init(void)
+#ifndef CANOPUS_SUP_ET_REL_ENTRY
+static
+#endif
+void __attribute__((constructor, used)) canopus_manager_target_init(void)
 {
     canopus_manager_target_record.magic = CANOPUS_MANAGER_TARGET_MAGIC;
     canopus_manager_target_record.build_id = CANOPUS_MANAGER_TARGET_BUILD_ID;
@@ -1847,7 +1850,7 @@ static void target_descriptor_init(uint32_t page_index, const char *name,
         if (module_page_back_completed_phase() != 0u) {
             manager_pages_desc[page_index].extension_callback_104 = module_page_system_back;
         }
-#if defined(CANOPUS_MGR_V8_RECORDS)
+#if defined(CANOPUS_MGR_V8_RECORDS) && !defined(CANOPUS_MGR_V9_PAGE_CALLBACKS)
         manager_pages_desc[page_index].on_destroy = module_page_on_destroy;
 #else
         manager_pages_desc[page_index].on_ui_destroy = module_page_on_destroy;
@@ -1857,7 +1860,7 @@ static void target_descriptor_init(uint32_t page_index, const char *name,
     manager_pages_desc[page_index].on_create = manager_page_on_create;
     manager_pages_desc[page_index].on_resume = manager_page_on_resume;
     manager_pages_desc[page_index].on_pause = manager_page_on_pause;
-#if defined(CANOPUS_MGR_V8_RECORDS)
+#if defined(CANOPUS_MGR_V8_RECORDS) && !defined(CANOPUS_MGR_V9_PAGE_CALLBACKS)
     manager_pages_desc[page_index].on_destroy = manager_page_on_destroy;
 #else
     manager_pages_desc[page_index].on_ui_destroy = manager_page_on_destroy;
@@ -1896,7 +1899,7 @@ int canopus_manager_native_install(void)
     installed_app = app_lookup(CANOPUS_MANAGER_TARGET_APP_ID);
     if (installed_app != NULL) {
         const char *installed_package =
-#ifndef CANOPUS_MGR_BAND11
+#if !defined(CANOPUS_MGR_BAND11) || defined(CANOPUS_MGR_V8_RECORDS)
             *(const char **)((uint8_t *)installed_app + 8u);
 #else /* CANOPUS_MGR_BAND11 */
             *(const char **)((uint8_t *)installed_app + 12u);

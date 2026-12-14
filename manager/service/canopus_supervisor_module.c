@@ -129,6 +129,18 @@ __attribute__((used, section(".init_array")))
 static void (*const canopus_sup_init_entry)(volatile int32_t *) = canopus_sup_ctor_mailbox;
 #endif
 
+#ifdef CANOPUS_SUP_ET_REL_ENTRY
+extern void canopus_manager_target_init(void);
+int module_initialize(void *modinfo);
+int __attribute__((used)) module_initialize(void *modinfo)
+{
+    (void)modinfo;
+    canopus_manager_target_init();
+    canopus_sup_ctor();
+    return 0;
+}
+#endif
+
 __attribute__((destructor))
 static void canopus_sup_dtor(void)
 {

@@ -208,6 +208,9 @@ struct canopus_sup_platform_v1 {
  * dispatch (canopus_supervisor_quickapp.c). */
 int canopus_sup_quickapp_route(void *cookie);
 int canopus_sup_l2_start(void);
+#ifdef CANOPUS_SUP_ET_REL_ENTRY
+void canopus_sup_l2_defer_ui(uint32_t mask);
+#endif
 void canopus_sup_l2_poll(void);
 /* Registers `poll` on the L2 owner timer, bootstrapping that timer if needed. */
 int canopus_sup_l2_background(void (*poll)(void *), void *data);

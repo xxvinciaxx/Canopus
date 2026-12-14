@@ -1,0 +1,17 @@
+# Shared build and generation data for REDMI Watch 5 eSIM (o65m, XRING T1) targets.
+# Stock NuttX modlib/insmod path (vela_ap.bin includes modlib_load/insmod/rmmod)
+# with LVGL v9 / MIwear UI dimensions (432x514).
+manager_backend = "manager/target/canopus_manager_target.c"
+supervisor_max_size = 139264
+supervisor_max_resident = 192512
+loader_sources = []
+defines = [
+  "-DCANOPUS_MGR_BAND11=1",
+  "-DCANOPUS_MGR_REDMI_WATCH=1",
+  "-DCANOPUS_MGR_V9_PAGE_CALLBACKS=1",
+  "-DCANOPUS_SUP_DISPLAY_WIDTH=432",
+  "-DCANOPUS_SUP_DISPLAY_HEIGHT=514",
+]
+prod_family = "redmi-watch-5-esim"
+private_symbols = false
+native_config = true

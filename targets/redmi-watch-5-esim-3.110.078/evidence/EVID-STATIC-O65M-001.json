@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "evidence_id": "EVID-STATIC-O65M-001",
+  "target_id": "redmi-watch-5-esim-3.110.078",
+  "question": "Which NuttX VFS, heap, driver, modlib, UI, and system entries are statically recovered in o65m 3.110.078 vela_ap.bin?",
+  "candidate_symbols": [
+    "open",
+    "close",
+    "read",
+    "write",
+    "lseek",
+    "stat",
+    "mkdir",
+    "rmdir",
+    "unlink",
+    "rename",
+    "fsync",
+    "opendir",
+    "readdir",
+    "closedir",
+    "clock_gettime",
+    "errno_location",
+    "heap_malloc",
+    "heap_free",
+    "insmod",
+    "rmmod",
+    "modhandle",
+    "register_driver",
+    "unregister_driver",
+    "app_install",
+    "app_launcher_add",
+    "lvx_notification_insert_message",
+    "lvx_page_title_create",
+    "screen_turn_on",
+    "vibrator_run",
+    "watchface_manager_delete_watchface",
+    "uv_timer_init",
+    "uv_timer_start",
+    "bt_shared_adapter",
+    "system_state"
+  ],
+  "prototype_hypothesis": "Standard NuttX ARM AAPCS functions recovered via embedded WAMR symtab wrappers (0x61A619C0..0x61A64500) and literal-pool XREFs disassembled with llvm-objdump.",
+  "callsite_evidence": [
+    "register_driver @ 0x60B797C4: locks inode, reserves node, stores fops at +0x10, type=1 at +0x0e, priv at +0x18 (4-arg NuttX register_driver).",
+    "unregister_driver @ 0x60B79814: locks inode, removes inode, unlocks.",
+    "WAMR wrappers at 0x607Cxxxx call exact underlying NuttX functions: open=0x60B75FFC, close=0x60B728B4, read=0x60B766CC, write=0x60B77A04, lseek=0x60B75AA8, stat=0x60B77554, mkdir=0x60B75B74, rmdir=0x60B76A90, unlink=0x60B778C4, rename=0x60B7674C, fsync=0x60B77E4C, opendir=0x605F5D04, readdir=0x605F5D6C, closedir=0x605F5D40, clock_gettime=0x605C0474, __errno=0x605F5E94, malloc=0x6060DF04, free=0x6060DEC0, insmod=0x605C36A8, rmmod=0x605C37E0, modhandle=0x605C38E0."
+  ],
+  "control_flow_evidence": [
+    "app_install @ 0x60F0362A copies 64-byte descriptor and clones name strings.",
+    "app_launcher_add @ 0x609F3280 logs '[%s] %s: add icon: %s\\n'."
+  ],
+  "ownership_analysis": "Every record stays restricted/STATIC_RECOVERED/PENDING until verified on hardware.",
+  "unsafe_assumptions": [
+    "vela_ap.bin uses hard float ABI internally (VFPv5-SP-D16); integer/pointer-only ABIs match AAPCS.",
+    "On-device Supervisor/insmod access path has not been probed on physical hardware."
+  ],
+  "recommended_probe": "Verify insmod/char-device path and identity guard on physical o65m hardware.",
+  "reviewers": [],
+  "verdict": "STATIC_RECOVERED",
+  "created": "2026-12-07T12:55:00Z",
+  "artifacts": []
+}

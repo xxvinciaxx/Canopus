@@ -20,6 +20,7 @@ target-xiaomi-band-9-pro-3-1-190 = []
 target-xiaomi-band-10-3-1-28 = []
 target-xiaomi-band-10-3-1-33 = []
 target-redmi-watch-6-3-100-043 = []
+target-redmi-watch-5-esim-3-110-078 = []
 
 [dependencies]
 canopus-abi = { workspace = true }

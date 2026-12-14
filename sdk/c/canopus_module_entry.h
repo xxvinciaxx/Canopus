@@ -87,11 +87,26 @@ static inline int canopus_module_register(
 }
 
 /* The module's constructor: registers the descriptor object (an lvalue). */
+#ifdef CANOPUS_SUP_ET_REL_ENTRY
+#define CANOPUS_MODULE_ENTRY(descriptor_) \
+    __attribute__((constructor)) static void canopus_module_entry( \
+        const struct canopus_context_v1 *ctx) \
+    { \
+        (void)canopus_module_register(ctx, &(descriptor_)); \
+    } \
+    int module_initialize(void *modinfo); \
+    int __attribute__((used)) module_initialize(void *modinfo) \
+    { \
+        (void)modinfo; \
+        return canopus_module_register(0, &(descriptor_)); \
+    }
+#else
 #define CANOPUS_MODULE_ENTRY(descriptor_) \
     __attribute__((constructor)) static void canopus_module_entry( \
         const struct canopus_context_v1 *ctx) \
     { \
         (void)canopus_module_register(ctx, &(descriptor_)); \
     }
+#endif
 
 #endif /* CANOPUS_MODULE_ENTRY_H */

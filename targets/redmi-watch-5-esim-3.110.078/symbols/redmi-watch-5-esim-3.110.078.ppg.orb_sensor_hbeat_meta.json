@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "symbol_id": "redmi-watch-5-esim-3.110.078.orb_sensor_hbeat_meta",
+  "target_id": "redmi-watch-5-esim-3.110.078",
+  "name": "orb_sensor_hbeat_meta",
+  "kind": "data",
+  "instruction_set": "n/a",
+  "entry_address": "0x61212bc8",
+  "proof": {
+    "static": "recovered",
+    "device": "not_probed",
+    "evidence_ids": [
+      "EVID-PPG-O65M-001"
+    ]
+  },
+  "policy": "restricted",
+  "status": "STATIC_RECOVERED",
+  "provenance": {
+    "firmware_sha256": "5854008a0df5e2d2a04e0dc1187403bcbf56c7b0254d6c5d589cbb311457f400",
+    "evidence_ids": [
+      "EVID-PPG-O65M-001"
+    ],
+    "source": "Direct byte & XREF verification of unpacked o65m 3.110.078 vela_ap.bin (base 0x605C0000)."
+  },
+  "approval_state": "PENDING",
+  "notes": "orb_metadata for sensor_hbeat (o_size=16, o_cb=0x608D2E79).",
+  "type": "const void *"
+}

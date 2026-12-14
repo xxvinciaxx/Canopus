@@ -60,13 +60,20 @@ elif [ -f "$PACK_DIR/loader/bootstrap.toml" ]; then
         --header "$OUT/canopus_band9_loader_config.h"
 fi
 
-echo "[1/3] compile supervisor (Cortex-M33 Thumb soft-float)"
+CPU_FLAGS="-mcpu=cortex-m33"
+FLOAT_ABI="soft"
+if [ "$PROD_FAMILY" = redmi-watch-5-esim ]; then
+    CPU_FLAGS="-mcpu=cortex-m55"
+    FLOAT_ABI="hard"
+    TARGET_DEFINES="$TARGET_DEFINES -DCANOPUS_SUP_ET_REL_ENTRY"
+fi
+echo "[1/3] compile supervisor ($CPU_FLAGS Thumb $FLOAT_ABI-float)"
 # Flags mirror native/scripts/build_btpatch_phase5.sh; -fno-function-sections
 # is btpatch's proven configuration for a boot-resident constructor module.
 # Backend selection follows the exact target configuration, not a user opt-in.
 python3 "$ROOT/scripts/generate_l2_probe_config.py" "$TARGET_ID" "$OUT/canopus_l2_probe_config.h"
 python3 "$ROOT/scripts/generate_boot_config.py" "$TARGET_ID" "$OUT/canopus_boot_config.h"
-TARGET_FLAGS="--target=arm-none-eabi -mcpu=cortex-m33 -mthumb -mfloat-abi=soft \
+TARGET_FLAGS="--target=arm-none-eabi $CPU_FLAGS -mthumb -mfloat-abi=$FLOAT_ABI \
   -ffreestanding -fno-common -fno-builtin -fno-jump-tables \
   -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
   -fdata-sections -fno-function-sections ${CANOPUS_SUP_OPT:--Os} -Wall -Wextra -Werror \
@@ -76,7 +83,7 @@ TARGET_FLAGS="--target=arm-none-eabi -mcpu=cortex-m33 -mthumb -mfloat-abi=soft \
 # at +0x1c. Select the 3.1.190 layout for targets whose IDB proved it.
 case "$TARGET_ID" in
     xiaomi-band-9-pro-3.1.190)
-        TARGET_FLAGS="$TARGET_FLAGS -DCANOPUS_MGR_APPINFO_190 -DCANOPUS_MGR_SCREEN_WIDTH=336 -DCANOPUS_MGR_TITLE_USER_DATA -DCANOPUS_MGR_PAGE_ROOT_SLOT=0x2c -DCANOPUS_MGR_TEXT_FONT_PROP=0x57" ;;
+        TARGET_FLAGS="$TARGET_FLAGS -DCANOPUS_MGR_APPINFO_190 -DCANOPUS_MGR_SCREEN_WIDTH=336 -DCANOPUS_MGR_TITLE_USER_DATA -DCANOPUS_MGR_PAGE_ROOT_SLOT=0x2c -DCANOPUS_MGR_TEXT_FONT_PROP=0x57 -DCANOPUS_MGR_HAS_MODULE_UI=1 -DCANOPUS_MGR_HAS_LAUNCHER_PUBLISH=1" ;;
     xiaomi-band-10-3.1.28|xiaomi-band-10-3.1.33)
         TARGET_FLAGS="$TARGET_FLAGS -DCANOPUS_MGR_APPINFO_1028 -DCANOPUS_MGR_SCREEN_WIDTH=212" ;;
     xiaomi-band-9-3.1.32)
@@ -165,8 +172,10 @@ for s in \
     # flash-HAL writer enabled, Band 11 4.100.155/.179 exceed their file budget otherwise.
     [ "$s" != manager/service/canopus_supervisor_boot.c ] || SOURCE_FLAGS="-Oz"
     [ "$s" != manager/service/canopus_supervisor_platform.c ] || SOURCE_FLAGS="-Oz"
-    # The Band 10 platform and runtime fit the existing file/resident budgets at -Oz
-    [ "$PROD_FAMILY" != xiaomi-band-10 ] || SOURCE_FLAGS="-Oz"
+    # The Band 10 and Band 9 Pro platform and runtime fit the existing file/resident budgets at -Oz
+    case "$PROD_FAMILY" in
+        xiaomi-band-10|xiaomi-band-9-pro|xiaomi-band-10-pro) SOURCE_FLAGS="-Oz" ;;
+    esac
     $CC $TARGET_FLAGS $SOURCE_FLAGS $INC -c "$ROOT/$s" -o "$OUT/${base%.c}.o"
 done
 
@@ -202,7 +211,7 @@ ld.lld -r -T "$ROOT/scripts/canopus_supervisor_sections.ld" \
 # Both loaders retain relocation targets, global exports and constructors, but
 # do not consume debug/local metadata or C unwind tables. Strip only unreferenced
 # symbols; --strip-all would remove symbol tables the ELF loaders require.
-if [ "$PROD_FAMILY" = xiaomi-band-10-pro ] || [ "$PROD_FAMILY" = xiaomi-band-11 ] || [ "$PROD_FAMILY" = redmi-watch ]; then
+if [ -f "$PACK_DIR/loader/owned.toml" ] || [ "$PROD_FAMILY" = xiaomi-band-10-pro ] || [ "$PROD_FAMILY" = xiaomi-band-11 ] || [ "$PROD_FAMILY" = redmi-watch ] || [ "$PROD_FAMILY" = redmi-watch-5-esim ]; then
     OBJCOPY=${OBJCOPY:-${RUST_OBJCOPY:-}}
     if [ -z "$OBJCOPY" ]; then
         if command -v llvm-objcopy >/dev/null 2>&1; then
@@ -234,6 +243,36 @@ actual_size=$(wc -c < "$OUT/canopus_supervisor.elf")
     echo "error: supervisor is $actual_size bytes; target build budget is $MAX_SIZE"
     exit 1
 }
+if [ "$PROD_FAMILY" = redmi-watch-5-esim ]; then
+    python3 - "$OUT/canopus_supervisor.elf" << 'PYEOF'
+import struct, sys
+p = sys.argv[1]
+buf = bytearray(open(p, "rb").read())
+e_shoff, = struct.unpack_from("<I", buf, 32)
+e_shentsize, e_shnum, e_shstrndx = struct.unpack_from("<HHH", buf, 46)
+shdrs = [struct.unpack_from("<10I", buf, e_shoff + i * e_shentsize) for i in range(e_shnum)]
+shstr_off = shdrs[e_shstrndx][4]
+def shname(i):
+    off = shstr_off + shdrs[i][0]
+    return buf[off:buf.index(0, off)].decode()
+text_idx = next(i for i in range(e_shnum) if shname(i) == ".text")
+sym_idx = next(i for i in range(e_shnum) if shdrs[i][1] == 2)
+sym_off, sym_sz, sym_link = shdrs[sym_idx][4], shdrs[sym_idx][5], shdrs[sym_idx][6]
+str_off = shdrs[sym_link][4]
+entry = None
+for o in range(sym_off, sym_off + sym_sz, 16):
+    st_name, st_value, st_size, st_info, st_other, st_shndx = struct.unpack_from("<IIIBBH", buf, o)
+    name = buf[str_off + st_name : buf.index(0, str_off + st_name)].decode()
+    if name == "module_initialize":
+        assert st_shndx == text_idx, f"unexpected shndx {st_shndx} != {text_idx}"
+        entry = st_value | 1
+        break
+assert entry is not None, "module_initialize symbol not found"
+struct.pack_into("<I", buf, 24, entry)
+open(p, "wb").write(buf)
+print(f"      ET_REL e_entry patched -> 0x{entry:08x} (module_initialize)")
+PYEOF
+fi
 echo "      module size: $actual_size / $MAX_SIZE bytes"
 
 echo "[3/3] Canopus ELF verifier"
@@ -278,7 +317,9 @@ else
     fi
     PROD_TARGET_STAGE="$PROD_FAMILY_STAGE/canopus_supervisor-$TARGET_ID.bin"
     cp "$OUT/canopus_supervisor.elf" "$PROD_TARGET_STAGE"
-    python3 "$ROOT/scripts/generate_boot_config.py" "$TARGET_ID" "$PROD_FAMILY_STAGE/canopus_boot-$TARGET_ID.bin" --payload
+    if [ "$PROD_FAMILY" != redmi-watch-5-esim ]; then
+        python3 "$ROOT/scripts/generate_boot_config.py" "$TARGET_ID" "$PROD_FAMILY_STAGE/canopus_boot-$TARGET_ID.bin" --payload
+    fi
     echo "staged canopus-installer-prod/$PROD_FAMILY/$(basename "$PROD_TARGET_STAGE")"
 fi
 rm -f "$ROOT/watchfaces/canopus-installer/canopus_supervisor.bin" \

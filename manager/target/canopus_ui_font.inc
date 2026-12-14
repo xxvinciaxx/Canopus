@@ -31,7 +31,7 @@ static uint32_t s_font_count;
 
 static void *host_font_alloc(uint32_t size)
 {
-#if defined(CANOPUS_MGR_REDMI_WATCH)
+#if defined(CANOPUS_MGR_REDMI_WATCH) && !defined(CANOPUS_SUP_HEAP_MALLOC)
     return canopus_fw_mm_memalign_default(4u, size);
 #else
     return ((void *(*)(uint32_t))(uintptr_t)CANOPUS_SUP_HEAP_MALLOC)(size);
@@ -39,7 +39,7 @@ static void *host_font_alloc(uint32_t size)
 }
 static void host_font_free(void *pointer)
 {
-#if defined(CANOPUS_MGR_REDMI_WATCH)
+#if defined(CANOPUS_MGR_REDMI_WATCH) && !defined(CANOPUS_SUP_HEAP_FREE)
     canopus_fw_mm_free_default(pointer);
 #else
     ((void (*)(void *))(uintptr_t)CANOPUS_SUP_HEAP_FREE)(pointer);

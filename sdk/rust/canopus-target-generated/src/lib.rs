@@ -57,6 +57,9 @@ include!("generated_xiaomi_band_10_3_1_33.rs");
 #[cfg(feature = "target-redmi-watch-6-3-100-043")]
 include!("generated_redmi_watch_6_3_100_043.rs");
 
+#[cfg(feature = "target-redmi-watch-5-esim-3-110-078")]
+include!("generated_redmi_watch_5_esim_3_110_078.rs");
+
 
 #[cfg(all(
     test,

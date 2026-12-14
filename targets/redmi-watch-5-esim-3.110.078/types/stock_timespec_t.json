@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "type_id": "redmi-watch-5-esim-3.110.078.type.stock_timespec_t.v1",
+  "target_id": "redmi-watch-5-esim-3.110.078",
+  "kind": "struct",
+  "name": "stock_timespec_t",
+  "size": 12,
+  "alignment": 4,
+  "fields": [
+    {
+      "name": "tv_sec",
+      "offset": 0,
+      "width": 8,
+      "signedness": "signed"
+    },
+    {
+      "name": "tv_nsec",
+      "offset": 8,
+      "width": 4,
+      "signedness": "signed"
+    }
+  ],
+  "provenance": {
+    "firmware_sha256": "5854008a0df5e2d2a04e0dc1187403bcbf56c7b0254d6c5d589cbb311457f400",
+    "evidence_ids": [
+      "EVID-STATIC-O65M-001"
+    ],
+    "source": "Verified in clock_gettime @ 0x605C056E..0x605C0572 (strd r2,r0,[r5]; str r1,[r5,#0x8])."
+  }
+}

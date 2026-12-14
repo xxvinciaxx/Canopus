@@ -178,6 +178,8 @@ static void host_hit_add(struct canopus_ui_host_node *slot,
     if (object == NULL || object == slot->event_object) return;
     for (i = 0; i < 3u; i++) {
         if (slot->hit_extra[i] == object) return;
+    }
+    for (i = 0; i < 3u; i++) {
         if (slot->hit_extra[i] == NULL) {
             slot->hit_extra[i] = object;
             host_add_event(object, callback, HOST_EVENT_ALL, NULL);
@@ -488,12 +490,15 @@ static void host_dispatch_row(uint32_t slot, void *event)
 #ifdef CANOPUS_MGR_BAND11
         {
             /* The event target is the object the finger landed on; accept the
-               registered set (container plus its known content objects) and
-               drop stale events from replaced objects. */
+               registered set (container plus its known content objects), ignore
+               bubbled re-delivery on another ancestor, and drop stale events
+               from replaced objects. */
+            void *current = *(void *const *)((const uint8_t *)event + 0u);
             void *target = *(void *const *)((const uint8_t *)event + 4u);
             uint32_t h;int mine = target == node->event_object;
             for (h = 0; !mine && h < 3u; h++) mine = target == node->hit_extra[h];
             if (!mine) continue;
+            if (current != NULL && current != target) continue;
         }
 #endif
         binding = node->binding;
@@ -1189,7 +1194,9 @@ static int32_t host_create_node(struct canopus_ui_host_node *slot, void *parent,
             slot->hit_extra[0] = (void *)(uintptr_t)*(const uint32_t *)((const uint8_t *)object + FW_LVX_LIST_PRIMARY_OFFSET);
             slot->hit_extra[1] = (void *)(uintptr_t)*(const uint32_t *)((const uint8_t *)object + FW_LVX_LIST_SECONDARY_OFFSET);
 #endif
+#ifndef FW_LVX_LIST_ITEM_FORWARDS_TRAILING
             slot->hit_extra[2] = *(void **)((uint8_t *)object + FW_LVX_LIST_TRAILING_OFFSET);
+#endif
         }
 #endif
     } else {
@@ -1544,7 +1551,9 @@ static int32_t host_apply(void *cookie, const struct canopus_ui_snapshot_v1 *sna
                     host_hit_add(slot,host_row_events[map[i]],(void *)(uintptr_t)*(const uint32_t *)((const uint8_t *)slot->object + FW_LVX_LIST_PRIMARY_OFFSET));
                     host_hit_add(slot,host_row_events[map[i]],(void *)(uintptr_t)*(const uint32_t *)((const uint8_t *)slot->object + FW_LVX_LIST_SECONDARY_OFFSET));
 #endif
+#ifndef FW_LVX_LIST_ITEM_FORWARDS_TRAILING
                     host_hit_add(slot,host_row_events[map[i]],*(void **)((uint8_t *)slot->object + FW_LVX_LIST_TRAILING_OFFSET));
+#endif
 #endif
                 }
             } else if (n->type == CANOPUS_UI_NODE_IMAGE) {

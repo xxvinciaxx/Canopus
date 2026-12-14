@@ -20,6 +20,11 @@ static uint64_t s_owner_timer[L2_PROBE_OWNER_TIMER_SIZE / sizeof(uint64_t)];
 static int s_owner_initialized, s_owner_running;
 static void (*s_background_poll)(void *);
 static void *s_background_data;
+#ifdef CANOPUS_SUP_ET_REL_ENTRY
+extern int canopus_manager_native_install(void);
+extern int canopus_manager_native_open(void);
+static volatile uint32_t s_deferred_ui_mask;
+#endif
 
 static int l2_native_timer_start(uintptr_t loop_addr, void *timer,
                                   int *initialized, void (*tick)(void *), uint32_t period)
@@ -374,6 +379,14 @@ static void l2_owner_tick(void *timer)
 {
     (void)timer;
     canopus_sup_l2_poll();
+#ifdef CANOPUS_SUP_ET_REL_ENTRY
+    if (s_deferred_ui_mask != 0u) {
+        uint32_t m = s_deferred_ui_mask;
+        s_deferred_ui_mask = 0u;
+        if (m & 1u) (void)canopus_manager_native_install();
+        if (m & 2u) (void)canopus_manager_native_open();
+    }
+#endif
     if (s_background_poll != 0) s_background_poll(s_background_data);
 }
 
@@ -407,6 +420,14 @@ int canopus_sup_l2_start(void)
         s_timer = ((timer_fn)(uintptr_t)L2_PROBE_TIMER)(l2_tick, 10u, 0);
     return s_timer != 0 ? 0 : CANOPUS_SVC_ERR_NOMEM;
 }
+
+#ifdef CANOPUS_SUP_ET_REL_ENTRY
+void canopus_sup_l2_defer_ui(uint32_t mask)
+{
+    s_deferred_ui_mask |= mask;
+    (void)canopus_sup_l2_start();
+}
+#endif
 
 #if CANOPUS_SUP_HAS_L2
 int sup_l2_send(void *cookie, uint8_t channel, const void *payload, uint16_t len)
@@ -454,6 +475,9 @@ uint32_t sup_l2_request_slots(void *cookie)
 
 #else
 int canopus_sup_l2_start(void) { return CANOPUS_SVC_ERR_UNSUPPORTED; }
+#ifdef CANOPUS_SUP_ET_REL_ENTRY
+void canopus_sup_l2_defer_ui(uint32_t mask) { (void)mask; }
+#endif
 void canopus_sup_l2_poll(void) {}
 int canopus_sup_l2_background(void (*poll)(void *), void *data)
 {

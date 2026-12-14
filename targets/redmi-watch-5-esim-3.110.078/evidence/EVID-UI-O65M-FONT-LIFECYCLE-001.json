@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "evidence_id": "EVID-UI-O65M-FONT-LIFECYCLE-001",
+  "target_id": "redmi-watch-5-esim-3.110.078",
+  "question": "What are the LVGL v9 font lifecycle, display/draw_unit offsets, and widget layout constants on o65m 3.110.078?",
+  "candidate_symbols": [
+    "native_font_create",
+    "native_font_release",
+    "native_font_wait",
+    "font_reload_uikit_slot",
+    "font_reload_draw_unit_slot",
+    "font_reload_display_list",
+    "font_reload_vg_dispatch",
+    "font_reload_sw_dispatch",
+    "lv_obj_move_to_index"
+  ],
+  "prototype_hypothesis": "LVGL v9 lv_global_t @ 0x61B8D9B8 holds disp_ll (+0x04), draw_unit_list (+0xFC), and uikit_slot (+0x1D4); lv_display_t is 0x310 bytes with layer_head at +0x2A0 (672u) and ll next at +0x314 (788u).",
+  "callsite_evidence": [
+    "lvx_font_create @ 0x60B4BFCC calls 0x60AAE50C, which reads *(0x61B8DB8C) + 0x1C and calls native_font_create @ 0x60AAD638.",
+    "lvx_font_destroy @ 0x60AAE5E4 calls native_font_release @ 0x60AAD864.",
+    "lv_draw_vg_lite_init @ 0x609C9F40 registers dispatch @ 0x609C9D98 (+0x0C); vg_dispatch calls wait @ 0x60A08578.",
+    "lv_draw_sw_init @ 0x609C3388 registers dispatch @ 0x609C3294 (+0x0C); both check task_act at +0x18 (24u).",
+    "lv_display_create @ 0x609B8BE8 allocates 0x310 bytes in disp_ll @ 0x61B8D9BC and initializes layer_head at +0x2A0 (672u).",
+    "lv_obj_get_coords @ 0x609AFB10 reads +0x1C (28u); lv_obj_delete @ 0x609B6D40 dispatches event 0x23 (35u); lvx_list_item_trailing @ 0x60B3B9A4 stores at +0x70 (112u)."
+  ],
+  "control_flow_evidence": [
+    "All 8 FW_UI_FONT_* symbols and struct offsets verified by Thumb-2 disassembly of vela_ap.bin."
+  ],
+  "ownership_analysis": "Every record stays restricted/STATIC_RECOVERED/PENDING until verified on hardware.",
+  "unsafe_assumptions": [
+    "Font drain and GPU wait behavior has not been probed on physical o65m hardware."
+  ],
+  "recommended_probe": "Verify Manager UI rendering and font cache drain on physical o65m hardware.",
+  "reviewers": [],
+  "verdict": "STATIC_RECOVERED",
+  "created": "2026-12-14T00:00:00Z",
+  "artifacts": []
+}

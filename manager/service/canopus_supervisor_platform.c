@@ -1216,7 +1216,12 @@ static int sup_registry_restore(void *cookie, uint8_t *data, uint32_t len)
 static int sup_open_manager(void *cookie)
 {
     (void)cookie;
+#ifdef CANOPUS_SUP_ET_REL_ENTRY
+    canopus_sup_l2_defer_ui(2u);
+    return 0;
+#else
     return canopus_manager_native_open();
+#endif
 }
 
 static int sup_publish_launcher(void *cookie)
@@ -1236,7 +1241,14 @@ static int sup_stage_package(void *cookie, const char *token, uint32_t stage)
      * invoke idempotent module callbacks: modules register app/pages first,
      * then publish their Launcher entries on the following event turn. */
     if (token == 0) {
-        if (stage == 0u) return canopus_manager_native_install();
+        if (stage == 0u) {
+#ifdef CANOPUS_SUP_ET_REL_ENTRY
+            canopus_sup_l2_defer_ui(1u);
+            return 0;
+#else
+            return canopus_manager_native_install();
+#endif
+        }
         if (stage == 1u || stage == 2u) {
             return canopus_supervisor_publish_native_apps(sup, stage);
         }

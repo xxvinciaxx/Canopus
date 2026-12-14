@@ -236,11 +236,12 @@ fn module_cc(
     defines: &Option<Vec<String>>,
 ) -> Command {
     let mut cc = Command::new(tool("CC", "clang"));
+    let is_o65m = target.is_some_and(|t| t.target_id.starts_with("redmi-watch-5-esim-"));
     cc.args([
         "--target=arm-none-eabi",
-        "-mcpu=cortex-m33",
+        if is_o65m { "-mcpu=cortex-m55" } else { "-mcpu=cortex-m33" },
         "-mthumb",
-        "-mfloat-abi=soft",
+        if is_o65m { "-mfloat-abi=hard" } else { "-mfloat-abi=soft" },
         "-ffreestanding",
         "-fno-common",
         "-fno-builtin",
@@ -255,6 +256,9 @@ fn module_cc(
     cc.arg(format!("-I{}", root.join("sdk/c").display()));
     if let Some(t) = target {
         cc.arg("-DCANOPUS_TARGET=1");
+        if is_o65m {
+            cc.arg("-DCANOPUS_SUP_ET_REL_ENTRY");
+        }
         cc.arg(format!(
             "-I{}",
             root.join("targets")
@@ -322,14 +326,17 @@ fn compile(project: &Project, root: &Path, target: Option<&TargetPack>) -> anyho
         run(&mut cc, "compiling sdk/c/canopus_aeabi_mem.c")?;
         objects.push(obj);
     }
-    run(
-        Command::new(tool("LD", "ld.lld"))
-            .arg("-r")
-            .arg("-o")
-            .arg(&out)
-            .args(&objects),
-        "linking the module",
-    )?;
+    let is_o65m = target.is_some_and(|t| t.target_id.starts_with("redmi-watch-5-esim-"));
+    let mut ld = Command::new(tool("LD", "ld.lld"));
+    ld.arg("-r");
+    if is_o65m {
+        ld.arg("-T").arg(root.join("scripts/canopus_supervisor_sections.ld"));
+    }
+    ld.arg("-o").arg(&out).args(&objects);
+    run(&mut ld, "linking the module")?;
+    if is_o65m {
+        patch_et_rel_entry(&out)?;
+    }
     Ok(out)
 }
 
@@ -954,5 +961,56 @@ fn write_installers(
         )?;
         println!("wrote installer {}", dir.display());
     }
+    Ok(())
+}
+
+fn patch_et_rel_entry(path: &Path) -> anyhow::Result<()> {
+    let mut buf = std::fs::read(path)?;
+    let rd16 = |b: &[u8], o: usize| u16::from_le_bytes([b[o], b[o + 1]]);
+    let rd32 = |b: &[u8], o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+    let e_shoff = rd32(&buf, 32) as usize;
+    let e_shentsize = rd16(&buf, 46) as usize;
+    let e_shnum = rd16(&buf, 48) as usize;
+    let e_shstrndx = rd16(&buf, 50) as usize;
+    let shstr_off = rd32(&buf, e_shoff + e_shstrndx * e_shentsize + 16) as usize;
+    let cstr = |b: &[u8], o: usize| -> String {
+        let end = b[o..].iter().position(|&c| c == 0).unwrap_or(0);
+        String::from_utf8_lossy(&b[o..o + end]).into_owned()
+    };
+    let mut text_idx = None;
+    let mut sym_hdr = None;
+    for i in 0..e_shnum {
+        let h = e_shoff + i * e_shentsize;
+        let name = cstr(&buf, shstr_off + rd32(&buf, h) as usize);
+        let sh_type = rd32(&buf, h + 4);
+        if name == ".text" {
+            text_idx = Some(i as u16);
+        } else if sh_type == 2 {
+            sym_hdr = Some((
+                rd32(&buf, h + 16) as usize,
+                rd32(&buf, h + 20) as usize,
+                rd32(&buf, h + 24) as usize,
+            ));
+        }
+    }
+    let text_idx = text_idx.ok_or_else(|| anyhow::anyhow!("missing .text section"))?;
+    let (sym_off, sym_sz, sym_link) = sym_hdr.ok_or_else(|| anyhow::anyhow!("missing .symtab"))?;
+    let str_off = rd32(&buf, e_shoff + sym_link * e_shentsize + 16) as usize;
+    let mut entry = None;
+    for o in (sym_off..sym_off + sym_sz).step_by(16) {
+        let name = cstr(&buf, str_off + rd32(&buf, o) as usize);
+        if name == "module_initialize" {
+            let st_value = rd32(&buf, o + 4);
+            let st_shndx = rd16(&buf, o + 14);
+            if st_shndx != text_idx {
+                anyhow::bail!("module_initialize in section {st_shndx}, expected .text ({text_idx})");
+            }
+            entry = Some(st_value | 1);
+            break;
+        }
+    }
+    let entry = entry.ok_or_else(|| anyhow::anyhow!("module_initialize symbol not found"))?;
+    buf[24..28].copy_from_slice(&entry.to_le_bytes());
+    std::fs::write(path, &buf)?;
     Ok(())
 }

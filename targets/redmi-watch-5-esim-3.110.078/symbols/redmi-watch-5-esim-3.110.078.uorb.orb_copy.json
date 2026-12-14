@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "symbol_id": "redmi-watch-5-esim-3.110.078.orb_copy",
+  "target_id": "redmi-watch-5-esim-3.110.078",
+  "name": "orb_copy",
+  "kind": "function",
+  "instruction_set": "thumb",
+  "entry_address": "0x608d3868",
+  "callable_address": "0x608d3869",
+  "prototype": "int(const void *, int, void *)",
+  "calling_convention": "arm-aapcs",
+  "proof": {
+    "static": "recovered",
+    "device": "not_probed",
+    "evidence_ids": [
+      "EVID-PPG-O65M-001"
+    ]
+  },
+  "policy": "restricted",
+  "status": "STATIC_RECOVERED",
+  "provenance": {
+    "firmware_sha256": "5854008a0df5e2d2a04e0dc1187403bcbf56c7b0254d6c5d589cbb311457f400",
+    "evidence_ids": [
+      "EVID-PPG-O65M-001"
+    ],
+    "source": "Direct disassembly and WAMR/uORB/XREF verification of unpacked o65m 3.110.078 vela_ap.bin (base 0x605C0000)."
+  },
+  "approval_state": "PENDING",
+  "notes": "uORB orb_copy wrapper around NuttX read()."
+}

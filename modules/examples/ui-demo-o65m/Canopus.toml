@@ -1,0 +1,17 @@
+schema = 1
+
+[module]
+id = "ui_demo"
+version = "1.0.0"
+version_code = 1
+kind = "target"
+language = "c"
+lifecycle = "removable"
+canopus_abi = "2"
+description = "UI page demo ported to REDMI Watch 5 eSIM (o65m 3.110.078)"
+
+[build]
+sources = ["ui_demo.c"]
+
+[targets]
+include = ["redmi-watch-5-esim-3.110.078"]
