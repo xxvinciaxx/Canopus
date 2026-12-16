@@ -182,6 +182,7 @@ struct canopus_target_page_context {
     struct canopus_manager_native_v1 native;
     uint8_t page_index;
     uint8_t counted; /* included in manager_active_pages */
+    char detail_module_id[CANOPUS_MANAGER_MODULE_ID_MAX];
 };
 
 /* One page of a module app (ADR-CAN-010). A single-page entry owns exactly
@@ -605,6 +606,17 @@ static int target_select_page_view(
                                     CANOPUS_MANAGER_VIEW_MODULE_LIST, 0u);
     case CANOPUS_TARGET_PAGE_DETAIL:
         selected = manager_model.selected;
+        if (context->detail_module_id[0] != '\0') {
+            uint32_t i;
+            for (i = 0u; i < manager_model.module_count; i++) {
+                if (strings_differ(context->detail_module_id,
+                                   manager_model.modules[i].module_id) == 0) {
+                    selected = i;
+                    manager_model.selected = selected;
+                    break;
+                }
+            }
+        }
         if (selected >= manager_model.module_count) {
             return -1;
         }
@@ -836,6 +848,14 @@ static int manager_page_on_create(struct canopus_target_page *page,
         }
         manager_model.selected = selected;
         canopus_manager_target_record.detail_selected = selected;
+        canopus_memcpy(context->detail_module_id,
+                       manager_model.modules[selected].module_id,
+                       sizeof(context->detail_module_id));
+    } else if (context->page_index == CANOPUS_TARGET_PAGE_DETAIL &&
+               manager_model.selected < manager_model.module_count) {
+        canopus_memcpy(context->detail_module_id,
+                       manager_model.modules[manager_model.selected].module_id,
+                       sizeof(context->detail_module_id));
     }
     if (target_select_page_view(context) != 0) {
         return -1;
@@ -923,6 +943,7 @@ static int manager_page_on_destroy(struct canopus_target_page *page)
     }
     canopus_ui_host_detach(&context->view);
     canopus_memset(&context->native, 0, sizeof(context->native));
+    context->detail_module_id[0] = '\0';
     if (manager_active_pages == 0u && manager_session_ready) {
         if (manager_client.fd >= 0) {
             (void)canopus_client_close(&manager_client);

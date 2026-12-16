@@ -77,7 +77,11 @@
 #define HOST_TEXT_GAP 4
 #define HOST_EVENT_ALL 0u
 #define HOST_EVENT_CLICKED 7u
+#ifdef FW_UI_EVENT_VALUE_CHANGED
+#define HOST_EVENT_VALUE_CHANGED FW_UI_EVENT_VALUE_CHANGED
+#else
 #define HOST_EVENT_VALUE_CHANGED 30u
+#endif
 
 /* Reviewed image-fit primitives are available only on exact targets. No fit
  * capability is inferred from another firmware's addresses. */

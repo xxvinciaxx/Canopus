@@ -200,12 +200,13 @@
 #define FW_UI_STYLE_BORDER_COLOR 49u
 #define FW_UI_STYLE_BORDER_WIDTH 48u
 #define FW_UI_STYLE_CLIP_CORNER 45u
-/* Exact P65/O65M lv_obj_delete dispatches event 35. */
+/* Exact P65/O65M LVGL v9 event codes: VALUE_CHANGED=29, DELETE=35. */
+#define FW_UI_EVENT_VALUE_CHANGED 29u
 #define FW_UI_FONT_EVENT_DELETE 35u
 #define FW_LVX_TITLE_ICON_OFFSET 52u
 #define FW_LVX_TITLE_LABEL_OFFSET 56u
 #define FW_LVX_LIST_TRAILING_OFFSET 112u
-/* o65m lvx_list_item_event @ 0x60b3b94c forwards events 1..8 to +112. */
-#define FW_LVX_LIST_ITEM_FORWARDS_TRAILING 1u
 #define FW_UI_IMAGE_CREATE_THEME_ARG 1u
+/* o65m lvx_list_item_event @ 0x60b3b94c forwards input events 1..8 from item to trailing (+112). */
+#define FW_LVX_LIST_ITEM_FORWARDS_TRAILING 1u
 #endif

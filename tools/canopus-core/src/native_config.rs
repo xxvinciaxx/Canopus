@@ -152,7 +152,7 @@ pub fn render(pack: &TargetPack, config: &NativeConfig) -> String {
             pack.target_id.as_str(),
             "redmi-watch-6-3.100.043" | "redmi-watch-5-esim-3.110.078"
         ) {
-            out.push_str("/* Exact P65/O65M lv_obj_delete dispatches event 35. */\n#define FW_UI_FONT_EVENT_DELETE 35u\n");
+            out.push_str("/* Exact P65/O65M LVGL v9 event codes: VALUE_CHANGED=29, DELETE=35. */\n#define FW_UI_EVENT_VALUE_CHANGED 29u\n#define FW_UI_FONT_EVENT_DELETE 35u\n");
         } else {
             out.push_str("#define FW_UI_FONT_EVENT_DELETE 36u\n");
         }

@@ -4,7 +4,7 @@
 // firmware : 3.110.078 (3.110.078)
 // sha256   : 5854008a0df5e2d2a04e0dc1187403bcbf56c7b0254d6c5d589cbb311457f400
 // revision : 1
-// input_digest: 47963ec81fe6c5cd
+// input_digest: c010f8e8f0fb95e7
 //
 // All firmware calls are `unsafe`; safe wrappers exist only
 // where the ABI and ownership have been proven (architecture §12.1).
@@ -66,8 +66,14 @@ fn identity_token_eq(addr: usize, expected: &[u8]) -> bool {
 }
 
 // ---- typed firmware bindings (unsafe) ----
+/// Recovered `lvx_video_resume` at 0x60aae914. Thumb callable address 0x60aae915.
+pub const CANOPUS_FW_LVX_VIDEO_RESUME_CALLABLE: usize = canopus_thumb_callable(0x60aae915usize);
+
 /// Recovered `orb_copy` at 0x608d3868. Thumb callable address 0x608d3869.
 pub const CANOPUS_FW_ORB_COPY_CALLABLE: usize = canopus_thumb_callable(0x608d3869usize);
+
+/// Recovered `lvx_video_pause` at 0x60aae8e8. Thumb callable address 0x60aae8e9.
+pub const CANOPUS_FW_LVX_VIDEO_PAUSE_CALLABLE: usize = canopus_thumb_callable(0x60aae8e9usize);
 
 /// Recovered `readdir` at 0x605f5d6c. Thumb callable address 0x605f5d6d.
 pub const CANOPUS_FW_READDIR_CALLABLE: usize = canopus_thumb_callable(0x605f5d6dusize);
@@ -93,6 +99,9 @@ pub const CANOPUS_FW_LV_TIMER_CREATE_CALLABLE: usize = canopus_thumb_callable(0x
 /// Recovered `sensor_hbeat_cb` at 0x608d2e78. Thumb callable address 0x608d2e79.
 pub const CANOPUS_FW_SENSOR_HBEAT_CB_CALLABLE: usize = canopus_thumb_callable(0x608d2e79usize);
 
+/// Recovered `lvx_video_set_loop` at 0x60aae940. Thumb callable address 0x60aae941.
+pub const CANOPUS_FW_LVX_VIDEO_SET_LOOP_CALLABLE: usize = canopus_thumb_callable(0x60aae941usize);
+
 /// Recovered `lv_bar_create` at 0x60a9c398. Thumb callable address 0x60a9c399.
 pub const CANOPUS_FW_LV_BAR_CREATE_CALLABLE: usize = canopus_thumb_callable(0x60a9c399usize);
 
@@ -113,6 +122,12 @@ pub const CANOPUS_FW_LV_OBJ_ADD_EVENT_CB_CALLABLE: usize = canopus_thumb_callabl
 
 /// Recovered `lvx_font_create` at 0x60b4bfcc. Thumb callable address 0x60b4bfcd.
 pub const CANOPUS_FW_LVX_FONT_CREATE_CALLABLE: usize = canopus_thumb_callable(0x60b4bfcdusize);
+
+/// Recovered `lv_obj_align` at 0x609afaac. Thumb callable address 0x609afaad.
+pub const CANOPUS_FW_LV_OBJ_ALIGN_CALLABLE: usize = canopus_thumb_callable(0x609afaadusize);
+
+/// Recovered `socket` at 0x60b7b088. Thumb callable address 0x60b7b089.
+pub const CANOPUS_FW_SOCKET_CALLABLE: usize = canopus_thumb_callable(0x60b7b089usize);
 
 /// Recovered `miwear_session_lookup` at 0x6104555c. Thumb callable address 0x6104555d.
 pub const CANOPUS_FW_MIWEAR_SESSION_LOOKUP_CALLABLE: usize = canopus_thumb_callable(0x6104555dusize);
@@ -159,6 +174,12 @@ pub const CANOPUS_FW_WRITE_CALLABLE: usize = canopus_thumb_callable(0x60b77a05us
 /// Recovered `lv_obj_set_size` at 0x609af874. Thumb callable address 0x609af875.
 pub const CANOPUS_FW_LV_OBJ_SET_SIZE_CALLABLE: usize = canopus_thumb_callable(0x609af875usize);
 
+/// Recovered `lvx_video_stop` at 0x60aae894. Thumb callable address 0x60aae895.
+pub const CANOPUS_FW_LVX_VIDEO_STOP_CALLABLE: usize = canopus_thumb_callable(0x60aae895usize);
+
+/// Recovered `send` at 0x60b5534c. Thumb callable address 0x60b5534d.
+pub const CANOPUS_FW_SEND_CALLABLE: usize = canopus_thumb_callable(0x60b5534dusize);
+
 /// Recovered global `style_misans_medium_24` at 0x61ba53ec.
 pub const canopus_fw_style_misans_medium_24: usize = 0x61ba53ecusize;
 
@@ -189,6 +210,9 @@ pub const CANOPUS_FW_LVX_MSGBOX_SET_CONTENT_CALLABLE: usize = canopus_thumb_call
 /// Recovered `lv_label_set_text` at 0x60aa40b4. Thumb callable address 0x60aa40b5.
 pub const CANOPUS_FW_LV_LABEL_SET_TEXT_CALLABLE: usize = canopus_thumb_callable(0x60aa40b5usize);
 
+/// Recovered `lvx_video_create` at 0x60aae820. Thumb callable address 0x60aae821.
+pub const CANOPUS_FW_LVX_VIDEO_CREATE_CALLABLE: usize = canopus_thumb_callable(0x60aae821usize);
+
 /// Recovered `native_font_release` at 0x60aad864. Thumb callable address 0x60aad865.
 pub const CANOPUS_FW_NATIVE_FONT_RELEASE_CALLABLE: usize = canopus_thumb_callable(0x60aad865usize);
 
@@ -204,8 +228,11 @@ pub const CANOPUS_FW_LVX_IMAGE_SET_SCALE_CALLABLE: usize = canopus_thumb_callabl
 /// Recovered `opendir` at 0x605f5d04. Thumb callable address 0x605f5d05.
 pub const CANOPUS_FW_OPENDIR_CALLABLE: usize = canopus_thumb_callable(0x605f5d05usize);
 
-/// Recovered `app_lookup` at 0x60f031a8. Thumb callable address 0x60f031a9.
-pub const CANOPUS_FW_APP_LOOKUP_CALLABLE: usize = canopus_thumb_callable(0x60f031a9usize);
+/// Recovered `lvx_video_start` at 0x60aae868. Thumb callable address 0x60aae869.
+pub const CANOPUS_FW_LVX_VIDEO_START_CALLABLE: usize = canopus_thumb_callable(0x60aae869usize);
+
+/// Recovered `app_lookup` at 0x60f02c48. Thumb callable address 0x60f02c49.
+pub const CANOPUS_FW_APP_LOOKUP_CALLABLE: usize = canopus_thumb_callable(0x60f02c49usize);
 
 /// Recovered `screen_turn_on` at 0x60f0a5e0. Thumb callable address 0x60f0a5e1.
 pub const CANOPUS_FW_SCREEN_TURN_ON_CALLABLE: usize = canopus_thumb_callable(0x60f0a5e1usize);
@@ -234,6 +261,9 @@ pub const CANOPUS_FW_LSEEK_CALLABLE: usize = canopus_thumb_callable(0x60b75aa9us
 /// Recovered `lv_obj_set_style_pad_bottom` at 0x609b5e04. Thumb callable address 0x609b5e05.
 pub const CANOPUS_FW_LV_OBJ_SET_STYLE_PAD_BOTTOM_CALLABLE: usize = canopus_thumb_callable(0x609b5e05usize);
 
+/// Recovered `lv_layer_top` at 0x609b91d8. Thumb callable address 0x609b91d9.
+pub const CANOPUS_FW_LV_LAYER_TOP_CALLABLE: usize = canopus_thumb_callable(0x609b91d9usize);
+
 /// Recovered `miwear_transport_send` at 0x61044838. Thumb callable address 0x61044839.
 pub const CANOPUS_FW_MIWEAR_TRANSPORT_SEND_CALLABLE: usize = canopus_thumb_callable(0x61044839usize);
 
@@ -261,6 +291,9 @@ pub const CANOPUS_FW_APP_INSTALL_CALLABLE: usize = canopus_thumb_callable(0x60f0
 /// Recovered `miwear_transport_l2_rx` at 0x61044524. Thumb callable address 0x61044525.
 pub const CANOPUS_FW_MIWEAR_TRANSPORT_L2_RX_CALLABLE: usize = canopus_thumb_callable(0x61044525usize);
 
+/// Recovered `lvx_video_seek` at 0x60aae8d4. Thumb callable address 0x60aae8d5.
+pub const CANOPUS_FW_LVX_VIDEO_SEEK_CALLABLE: usize = canopus_thumb_callable(0x60aae8d5usize);
+
 /// Recovered `lv_obj_update_layout` at 0x609b1d00. Thumb callable address 0x609b1d01.
 pub const CANOPUS_FW_LV_OBJ_UPDATE_LAYOUT_CALLABLE: usize = canopus_thumb_callable(0x609b1d01usize);
 
@@ -279,8 +312,8 @@ pub const CANOPUS_FW_MIWEAR_SESSION_CRYPTO_CTR_CALLABLE: usize = canopus_thumb_c
 /// Recovered `clock_gettime` at 0x605c0474. Thumb callable address 0x605c0475.
 pub const CANOPUS_FW_CLOCK_GETTIME_CALLABLE: usize = canopus_thumb_callable(0x605c0475usize);
 
-/// Recovered `lvx_list_item_update` at 0x60b3be9c. Thumb callable address 0x60b3be9d.
-pub const CANOPUS_FW_LVX_LIST_ITEM_UPDATE_CALLABLE: usize = canopus_thumb_callable(0x60b3be9dusize);
+/// Recovered `lvx_list_item_update` at 0x60b3c0bc. Thumb callable address 0x60b3c0bd.
+pub const CANOPUS_FW_LVX_LIST_ITEM_UPDATE_CALLABLE: usize = canopus_thumb_callable(0x60b3c0bdusize);
 
 /// Recovered `rename` at 0x60b7674c. Thumb callable address 0x60b7674d.
 pub const CANOPUS_FW_RENAME_CALLABLE: usize = canopus_thumb_callable(0x60b7674dusize);
@@ -294,8 +327,14 @@ pub const CANOPUS_FW_HEAP_FREE_CALLABLE: usize = canopus_thumb_callable(0x6060de
 /// Recovered `wakelock_acquire` at 0x60f04ae0. Thumb callable address 0x60f04ae1.
 pub const CANOPUS_FW_WAKELOCK_ACQUIRE_CALLABLE: usize = canopus_thumb_callable(0x60f04ae1usize);
 
+/// Recovered `recv` at 0x60b55200. Thumb callable address 0x60b55201.
+pub const CANOPUS_FW_RECV_CALLABLE: usize = canopus_thumb_callable(0x60b55201usize);
+
 /// Recovered global `orb_sensor_hrate_meta` at 0x61212c60.
 pub const canopus_fw_orb_sensor_hrate_meta: usize = 0x61212c60usize;
+
+/// Recovered `lvx_video_set_src` at 0x60aae83c. Thumb callable address 0x60aae83d.
+pub const CANOPUS_FW_LVX_VIDEO_SET_SRC_CALLABLE: usize = canopus_thumb_callable(0x60aae83dusize);
 
 /// Recovered `stat` at 0x60b77554. Thumb callable address 0x60b77555.
 pub const CANOPUS_FW_STAT_CALLABLE: usize = canopus_thumb_callable(0x60b77555usize);
@@ -305,6 +344,9 @@ pub const CANOPUS_FW_LV_OBJ_ADD_FLAG_CALLABLE: usize = canopus_thumb_callable(0x
 
 /// Recovered `lv_image_decoder_get_info` at 0x609be0d8. Thumb callable address 0x609be0d9.
 pub const CANOPUS_FW_LV_IMAGE_DECODER_GET_INFO_CALLABLE: usize = canopus_thumb_callable(0x609be0d9usize);
+
+/// Recovered `connect` at 0x60b54f60. Thumb callable address 0x60b54f61.
+pub const CANOPUS_FW_CONNECT_CALLABLE: usize = canopus_thumb_callable(0x60b54f61usize);
 
 /// Recovered `lv_obj_move_to_index` at 0x609b66a4. Thumb callable address 0x609b66a5.
 pub const CANOPUS_FW_LV_OBJ_MOVE_TO_INDEX_CALLABLE: usize = canopus_thumb_callable(0x609b66a5usize);
@@ -360,6 +402,9 @@ pub const CANOPUS_FW_LV_IMAGE_SET_SRC_CALLABLE: usize = canopus_thumb_callable(0
 /// Recovered `lv_label_create` at 0x60aa3508. Thumb callable address 0x60aa3509.
 pub const CANOPUS_FW_LV_LABEL_CREATE_CALLABLE: usize = canopus_thumb_callable(0x60aa3509usize);
 
+/// Recovered `setsockopt` at 0x60b5597c. Thumb callable address 0x60b5597d.
+pub const CANOPUS_FW_SETSOCKOPT_CALLABLE: usize = canopus_thumb_callable(0x60b5597dusize);
+
 /// Recovered `wakelock_create` at 0x60f0498c. Thumb callable address 0x60f0498d.
 pub const CANOPUS_FW_WAKELOCK_CREATE_CALLABLE: usize = canopus_thumb_callable(0x60f0498dusize);
 
@@ -383,6 +428,7 @@ pub const CANOPUS_FW_HANDLE_PPG_TOPIC0_CALLABLE: usize = canopus_thumb_callable(
 // clock_gettime: restricted - not exported until context/ownership approved
 // close: restricted - not exported until context/ownership approved
 // closedir: restricted - not exported until context/ownership approved
+// connect: restricted - not exported until context/ownership approved
 // errno_location: restricted - not exported until context/ownership approved
 // font_reload_sw_dispatch: restricted - not exported until context/ownership approved
 // font_reload_vg_dispatch: restricted - not exported until context/ownership approved
@@ -405,8 +451,10 @@ pub const CANOPUS_FW_HANDLE_PPG_TOPIC0_CALLABLE: usize = canopus_thumb_callable(
 // lv_label_create: restricted - not exported until context/ownership approved
 // lv_label_set_long_mode: restricted - not exported until context/ownership approved
 // lv_label_set_text: restricted - not exported until context/ownership approved
+// lv_layer_top: restricted - not exported until context/ownership approved
 // lv_obj_add_event_cb: restricted - not exported until context/ownership approved
 // lv_obj_add_flag: restricted - not exported until context/ownership approved
+// lv_obj_align: restricted - not exported until context/ownership approved
 // lv_obj_align_to: restricted - not exported until context/ownership approved
 // lv_obj_clear_flag: restricted - not exported until context/ownership approved
 // lv_obj_create: restricted - not exported until context/ownership approved
@@ -436,6 +484,14 @@ pub const CANOPUS_FW_HANDLE_PPG_TOPIC0_CALLABLE: usize = canopus_thumb_callable(
 // lvx_notification_insert_message: restricted - not exported until context/ownership approved
 // lvx_page_title_create: restricted - not exported until context/ownership approved
 // lvx_style_apply: restricted - not exported until context/ownership approved
+// lvx_video_create: restricted - not exported until context/ownership approved
+// lvx_video_pause: restricted - not exported until context/ownership approved
+// lvx_video_resume: restricted - not exported until context/ownership approved
+// lvx_video_seek: restricted - not exported until context/ownership approved
+// lvx_video_set_loop: restricted - not exported until context/ownership approved
+// lvx_video_set_src: restricted - not exported until context/ownership approved
+// lvx_video_start: restricted - not exported until context/ownership approved
+// lvx_video_stop: restricted - not exported until context/ownership approved
 // miwear_session_crypto_ctr: restricted - not exported until context/ownership approved
 // miwear_session_lookup: restricted - not exported until context/ownership approved
 // miwear_transport_l2_rx: restricted - not exported until context/ownership approved
@@ -453,13 +509,17 @@ pub const CANOPUS_FW_HANDLE_PPG_TOPIC0_CALLABLE: usize = canopus_thumb_callable(
 // page_goto: restricted - not exported until context/ownership approved
 // read: restricted - not exported until context/ownership approved
 // readdir: restricted - not exported until context/ownership approved
+// recv: restricted - not exported until context/ownership approved
 // register_driver: restricted - not exported until context/ownership approved
 // rename: restricted - not exported until context/ownership approved
 // rmdir: restricted - not exported until context/ownership approved
 // rmmod: restricted - not exported until context/ownership approved
 // screen_turn_on: restricted - not exported until context/ownership approved
+// send: restricted - not exported until context/ownership approved
 // sensor_hbeat_cb: restricted - not exported until context/ownership approved
 // sensor_ppgq_cb: restricted - not exported until context/ownership approved
+// setsockopt: restricted - not exported until context/ownership approved
+// socket: restricted - not exported until context/ownership approved
 // stat: restricted - not exported until context/ownership approved
 // unlink: restricted - not exported until context/ownership approved
 // unregister_driver: restricted - not exported until context/ownership approved
