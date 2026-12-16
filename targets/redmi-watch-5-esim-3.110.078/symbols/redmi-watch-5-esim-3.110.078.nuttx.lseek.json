@@ -7,7 +7,7 @@
   "instruction_set": "thumb",
   "entry_address": "0x60b75aa8",
   "callable_address": "0x60b75aa9",
-  "prototype": "int32_t(int, int32_t, int)",
+  "prototype": "int64_t(int, int64_t, int)",
   "calling_convention": "arm-aapcs",
   "proof": {
     "static": "recovered",

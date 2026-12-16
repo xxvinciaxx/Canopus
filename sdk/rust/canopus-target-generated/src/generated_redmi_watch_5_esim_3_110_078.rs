@@ -4,7 +4,7 @@
 // firmware : 3.110.078 (3.110.078)
 // sha256   : 5854008a0df5e2d2a04e0dc1187403bcbf56c7b0254d6c5d589cbb311457f400
 // revision : 1
-// input_digest: c010f8e8f0fb95e7
+// input_digest: 8db5bc74527a4199
 //
 // All firmware calls are `unsafe`; safe wrappers exist only
 // where the ABI and ownership have been proven (architecture §12.1).
@@ -96,6 +96,12 @@ pub const canopus_fw_font_reload_display_list: usize = 0x61b8d9bcusize;
 /// Recovered `lv_timer_create` at 0x60a616f4. Thumb callable address 0x60a616f5.
 pub const CANOPUS_FW_LV_TIMER_CREATE_CALLABLE: usize = canopus_thumb_callable(0x60a616f5usize);
 
+/// Recovered `lv_obj_has_flag` at 0x609ae4a4. Thumb callable address 0x609ae4a5.
+pub const CANOPUS_FW_LV_OBJ_HAS_FLAG_CALLABLE: usize = canopus_thumb_callable(0x609ae4a5usize);
+
+/// Recovered `lv_obj_get_height` at 0x609afd08. Thumb callable address 0x609afd09.
+pub const CANOPUS_FW_LV_OBJ_GET_HEIGHT_CALLABLE: usize = canopus_thumb_callable(0x609afd09usize);
+
 /// Recovered `sensor_hbeat_cb` at 0x608d2e78. Thumb callable address 0x608d2e79.
 pub const CANOPUS_FW_SENSOR_HBEAT_CB_CALLABLE: usize = canopus_thumb_callable(0x608d2e79usize);
 
@@ -110,6 +116,9 @@ pub const CANOPUS_FW_OPEN_CALLABLE: usize = canopus_thumb_callable(0x60b75ffdusi
 
 /// Recovered `lvx_list_item_add_content` at 0x60b3bc6c. Thumb callable address 0x60b3bc6d.
 pub const CANOPUS_FW_LVX_LIST_ITEM_ADD_CONTENT_CALLABLE: usize = canopus_thumb_callable(0x60b3bc6dusize);
+
+/// Recovered `lv_obj_get_width` at 0x609afcf4. Thumb callable address 0x609afcf5.
+pub const CANOPUS_FW_LV_OBJ_GET_WIDTH_CALLABLE: usize = canopus_thumb_callable(0x609afcf5usize);
 
 /// Recovered `lv_label_set_long_mode` at 0x60aa41d0. Thumb callable address 0x60aa41d1.
 pub const CANOPUS_FW_LV_LABEL_SET_LONG_MODE_CALLABLE: usize = canopus_thumb_callable(0x60aa41d1usize);
@@ -137,6 +146,12 @@ pub const CANOPUS_FW_MKDIR_CALLABLE: usize = canopus_thumb_callable(0x60b75b75us
 
 /// Recovered `lv_obj_get_scroll_y` at 0x609b22f4. Thumb callable address 0x609b22f5.
 pub const CANOPUS_FW_LV_OBJ_GET_SCROLL_Y_CALLABLE: usize = canopus_thumb_callable(0x609b22f5usize);
+
+/// Recovered `lvx_xwin_set_scrollbar_mode` at 0x60efae1c. Thumb callable address 0x60efae1d.
+pub const CANOPUS_FW_LVX_XWIN_SET_SCROLLBAR_MODE_CALLABLE: usize = canopus_thumb_callable(0x60efae1dusize);
+
+/// Recovered `lvx_video_set_event_cb` at 0x60aae954. Thumb callable address 0x60aae955.
+pub const CANOPUS_FW_LVX_VIDEO_SET_EVENT_CB_CALLABLE: usize = canopus_thumb_callable(0x60aae955usize);
 
 /// Recovered `close` at 0x60b728b4. Thumb callable address 0x60b728b5.
 pub const CANOPUS_FW_CLOSE_CALLABLE: usize = canopus_thumb_callable(0x60b728b5usize);
@@ -189,6 +204,9 @@ pub const CANOPUS_FW_LV_OBJ_SCROLL_TO_CALLABLE: usize = canopus_thumb_callable(0
 /// Recovered `font_reload_vg_dispatch` at 0x609c9d98. Thumb callable address 0x609c9d99.
 pub const CANOPUS_FW_FONT_RELOAD_VG_DISPATCH_CALLABLE: usize = canopus_thumb_callable(0x609c9d99usize);
 
+/// Recovered `lvx_video_frame_cb` at 0x60aae678. Thumb callable address 0x60aae679.
+pub const CANOPUS_FW_LVX_VIDEO_FRAME_CB_CALLABLE: usize = canopus_thumb_callable(0x60aae679usize);
+
 /// Recovered `unregister_driver` at 0x60b79814. Thumb callable address 0x60b79815.
 pub const CANOPUS_FW_UNREGISTER_DRIVER_CALLABLE: usize = canopus_thumb_callable(0x60b79815usize);
 
@@ -234,8 +252,8 @@ pub const CANOPUS_FW_LVX_VIDEO_START_CALLABLE: usize = canopus_thumb_callable(0x
 /// Recovered `app_lookup` at 0x60f02c48. Thumb callable address 0x60f02c49.
 pub const CANOPUS_FW_APP_LOOKUP_CALLABLE: usize = canopus_thumb_callable(0x60f02c49usize);
 
-/// Recovered `screen_turn_on` at 0x60f0a5e0. Thumb callable address 0x60f0a5e1.
-pub const CANOPUS_FW_SCREEN_TURN_ON_CALLABLE: usize = canopus_thumb_callable(0x60f0a5e1usize);
+/// Recovered `screen_turn_on` at 0x60f0bb00. Thumb callable address 0x60f0bb01.
+pub const CANOPUS_FW_SCREEN_TURN_ON_CALLABLE: usize = canopus_thumb_callable(0x60f0bb01usize);
 
 /// Recovered `algo_heartrate_cb` at 0x60a545f4. Thumb callable address 0x60a545f5.
 pub const CANOPUS_FW_ALGO_HEARTRATE_CB_CALLABLE: usize = canopus_thumb_callable(0x60a545f5usize);
@@ -254,6 +272,9 @@ pub const CANOPUS_FW_PAGE_FINISH_CALLABLE: usize = canopus_thumb_callable(0x60ea
 
 /// Recovered `errno_location` at 0x605f5e94. Thumb callable address 0x605f5e95.
 pub const CANOPUS_FW_ERRNO_LOCATION_CALLABLE: usize = canopus_thumb_callable(0x605f5e95usize);
+
+/// Recovered `lv_obj_get_child_count` at 0x609b6f18. Thumb callable address 0x609b6f19.
+pub const CANOPUS_FW_LV_OBJ_GET_CHILD_COUNT_CALLABLE: usize = canopus_thumb_callable(0x609b6f19usize);
 
 /// Recovered `lseek` at 0x60b75aa8. Thumb callable address 0x60b75aa9.
 pub const CANOPUS_FW_LSEEK_CALLABLE: usize = canopus_thumb_callable(0x60b75aa9usize);
@@ -306,6 +327,9 @@ pub const CANOPUS_FW_LV_BAR_SET_RANGE_CALLABLE: usize = canopus_thumb_callable(0
 /// Recovered `lvx_page_title_create` at 0x60b3da60. Thumb callable address 0x60b3da61.
 pub const CANOPUS_FW_LVX_PAGE_TITLE_CREATE_CALLABLE: usize = canopus_thumb_callable(0x60b3da61usize);
 
+/// Recovered `media_graph_send_command` at 0x60d8f39c. Thumb callable address 0x60d8f39d.
+pub const CANOPUS_FW_MEDIA_GRAPH_SEND_COMMAND_CALLABLE: usize = canopus_thumb_callable(0x60d8f39dusize);
+
 /// Recovered `miwear_session_crypto_ctr` at 0x61041e90. Thumb callable address 0x61041e91.
 pub const CANOPUS_FW_MIWEAR_SESSION_CRYPTO_CTR_CALLABLE: usize = canopus_thumb_callable(0x61041e91usize);
 
@@ -357,6 +381,9 @@ pub const CANOPUS_FW_ORB_SUBSCRIBE_MULTI_CALLABLE: usize = canopus_thumb_callabl
 /// Recovered global `orb_sensor_hbeat_meta` at 0x61212bc8.
 pub const canopus_fw_orb_sensor_hbeat_meta: usize = 0x61212bc8usize;
 
+/// Recovered `lv_obj_get_child` at 0x609b6fac. Thumb callable address 0x609b6fad.
+pub const CANOPUS_FW_LV_OBJ_GET_CHILD_CALLABLE: usize = canopus_thumb_callable(0x609b6fadusize);
+
 /// Recovered `lv_obj_set_local_style_prop` at 0x609b53b0. Thumb callable address 0x609b53b1.
 pub const CANOPUS_FW_LV_OBJ_SET_LOCAL_STYLE_PROP_CALLABLE: usize = canopus_thumb_callable(0x609b53b1usize);
 
@@ -402,6 +429,9 @@ pub const CANOPUS_FW_LV_IMAGE_SET_SRC_CALLABLE: usize = canopus_thumb_callable(0
 /// Recovered `lv_label_create` at 0x60aa3508. Thumb callable address 0x60aa3509.
 pub const CANOPUS_FW_LV_LABEL_CREATE_CALLABLE: usize = canopus_thumb_callable(0x60aa3509usize);
 
+/// Recovered `lv_display_get_screen_active` at 0x609b9158. Thumb callable address 0x609b9159.
+pub const CANOPUS_FW_LV_DISPLAY_GET_SCREEN_ACTIVE_CALLABLE: usize = canopus_thumb_callable(0x609b9159usize);
+
 /// Recovered `setsockopt` at 0x60b5597c. Thumb callable address 0x60b5597d.
 pub const CANOPUS_FW_SETSOCKOPT_CALLABLE: usize = canopus_thumb_callable(0x60b5597dusize);
 
@@ -441,6 +471,7 @@ pub const CANOPUS_FW_HANDLE_PPG_TOPIC0_CALLABLE: usize = canopus_thumb_callable(
 // lv_bar_create: restricted - not exported until context/ownership approved
 // lv_bar_set_range: restricted - not exported until context/ownership approved
 // lv_bar_set_value: restricted - not exported until context/ownership approved
+// lv_display_get_screen_active: restricted - not exported until context/ownership approved
 // lv_event_get_code: restricted - not exported until context/ownership approved
 // lv_event_get_indev: restricted - not exported until context/ownership approved
 // lv_event_get_user_data: restricted - not exported until context/ownership approved
@@ -459,9 +490,14 @@ pub const CANOPUS_FW_HANDLE_PPG_TOPIC0_CALLABLE: usize = canopus_thumb_callable(
 // lv_obj_clear_flag: restricted - not exported until context/ownership approved
 // lv_obj_create: restricted - not exported until context/ownership approved
 // lv_obj_delete: restricted - not exported until context/ownership approved
+// lv_obj_get_child: restricted - not exported until context/ownership approved
+// lv_obj_get_child_count: restricted - not exported until context/ownership approved
 // lv_obj_get_coords: restricted - not exported until context/ownership approved
+// lv_obj_get_height: restricted - not exported until context/ownership approved
 // lv_obj_get_scroll_x: restricted - not exported until context/ownership approved
 // lv_obj_get_scroll_y: restricted - not exported until context/ownership approved
+// lv_obj_get_width: restricted - not exported until context/ownership approved
+// lv_obj_has_flag: restricted - not exported until context/ownership approved
 // lv_obj_move_to_index: restricted - not exported until context/ownership approved
 // lv_obj_remove_style_all: restricted - not exported until context/ownership approved
 // lv_obj_scroll_to: restricted - not exported until context/ownership approved
@@ -485,13 +521,17 @@ pub const CANOPUS_FW_HANDLE_PPG_TOPIC0_CALLABLE: usize = canopus_thumb_callable(
 // lvx_page_title_create: restricted - not exported until context/ownership approved
 // lvx_style_apply: restricted - not exported until context/ownership approved
 // lvx_video_create: restricted - not exported until context/ownership approved
+// lvx_video_frame_cb: restricted - not exported until context/ownership approved
 // lvx_video_pause: restricted - not exported until context/ownership approved
 // lvx_video_resume: restricted - not exported until context/ownership approved
 // lvx_video_seek: restricted - not exported until context/ownership approved
+// lvx_video_set_event_cb: restricted - not exported until context/ownership approved
 // lvx_video_set_loop: restricted - not exported until context/ownership approved
 // lvx_video_set_src: restricted - not exported until context/ownership approved
 // lvx_video_start: restricted - not exported until context/ownership approved
 // lvx_video_stop: restricted - not exported until context/ownership approved
+// lvx_xwin_set_scrollbar_mode: restricted - not exported until context/ownership approved
+// media_graph_send_command: restricted - not exported until context/ownership approved
 // miwear_session_crypto_ctr: restricted - not exported until context/ownership approved
 // miwear_session_lookup: restricted - not exported until context/ownership approved
 // miwear_transport_l2_rx: restricted - not exported until context/ownership approved

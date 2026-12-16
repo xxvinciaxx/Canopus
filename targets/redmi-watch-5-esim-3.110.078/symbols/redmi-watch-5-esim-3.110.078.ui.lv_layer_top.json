@@ -7,7 +7,7 @@
   "instruction_set": "thumb",
   "entry_address": "0x609b91d8",
   "callable_address": "0x609b91d9",
-  "prototype": "void *(void)",
+  "prototype": "void *(void *)",
   "calling_convention": "arm-aapcs",
   "proof": {
     "static": "recovered",

@@ -5,9 +5,9 @@
   "name": "screen_turn_on",
   "kind": "function",
   "instruction_set": "thumb",
-  "entry_address": "0x60f0a5e0",
-  "callable_address": "0x60f0a5e1",
-  "prototype": "int(const char *)",
+  "entry_address": "0x60f0bb00",
+  "callable_address": "0x60f0bb01",
+  "prototype": "void(const char *, uint32_t)",
   "calling_convention": "arm-aapcs",
   "proof": {
     "static": "recovered",
@@ -26,5 +26,5 @@
     "source": "Direct disassembly and WAMR/uORB/XREF verification of unpacked o65m 3.110.078 vela_ap.bin (base 0x605C0000)."
   },
   "approval_state": "PENDING",
-  "notes": "Verified via screen_turn_on literal pool xref 0x60F0A6D8."
+  "notes": "Public screen_turn_on(tag, source) wrapper at 0x60F0BB00 (checks g_screen.refcount before calling internal 0x60F0A5E0 to prevent refcount leak)."
 }

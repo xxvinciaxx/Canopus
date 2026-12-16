@@ -1568,6 +1568,9 @@ static void start_capture(const struct canopus_context_v1 *ctx, uint64_t now, in
         s_mod.fd_ppg2 = nuttx_open(DEV_PPG2, NUTTX_O_RDONLY | NUTTX_O_NONBLOCK | NUTTX_O_CLOEXEC, 0);
     }
     if (s_mod.fd_ppg1 < 0 && s_mod.fd_ppg2 < 0) {
+        if (!is_manual) {
+            s_mod.next_auto_sec = now + 60ULL;
+        }
         write_live_json(ctx, now, "ppg_open_err");
         request_ui_refresh(ctx);
         return;
