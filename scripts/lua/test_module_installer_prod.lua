@@ -11,7 +11,6 @@ local token = product:gsub('-', '_')
 local ASSET_SETS = {
     ['resource-hook'] = {},
     ['data-quota-lift'] = {},
-    ['refetch'] = {},
     ['bluetooth-audio'] = {'appicon_headphones.bin'},
     ['lyra-player'] = {'appicon_lyra.bin', 'lyra-previous.bin', 'lyra-play.bin',
                        'lyra-pause.bin', 'lyra-next.bin'},

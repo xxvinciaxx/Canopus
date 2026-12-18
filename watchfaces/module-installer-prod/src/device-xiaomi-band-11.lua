@@ -6,4 +6,5 @@ local SUPERVISOR_MISSING = "请更新并运行 Canopus 框架安装表盘"
 local BUILD_PROPERTY = "ro.build.id"
 local function fallback_identity() return nil end
 local function prepare_inbox() end
+local function prepare_dir() end
 local function failure_detail(response) return " error " .. u32(response, 36) end

@@ -608,7 +608,7 @@ pub fn package(
                 )
             })
             .collect();
-        write_installers(&project, &root, &elfs, &receipts, &out)?;
+        write_installers(&project, &root, &elfs, &receipts, package_manifest.resources.as_deref().unwrap_or(&[]), &resource_files, &out)?;
     }
     Ok(())
 }
@@ -865,6 +865,8 @@ fn write_installers(
     root: &Path,
     elfs: &[(&TargetPack, PathBuf)],
     receipts: &HashMap<String, Vec<u8>>,
+    package_resources: &[canopus_core::model::PackageResource],
+    resource_files: &HashMap<String, PathBuf>,
     package_out: &Path,
 ) -> anyhow::Result<()> {
     let template = root.join("watchfaces/module-installer-prod/src");
@@ -924,12 +926,47 @@ fn write_installers(
                 }),
             );
         }
+        let mut installer_resources = Vec::new();
+        for res in package_resources {
+            if let Some(tb) = &res.target_backend {
+                if !members.iter().any(|(pack, _)| &pack.target_id == tb) {
+                    continue;
+                }
+            }
+            let src_full = &resource_files[&res.path];
+            let res_bytes = std::fs::read(src_full)
+                .with_context(|| format!("cannot read resource {}", src_full.display()))?;
+            let filename = Path::new(&res.path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(|| anyhow::anyhow!("invalid resource path {}", res.path))?;
+            let raw_name = match &res.target_backend {
+                Some(tb) => format!("res-{tb}-{filename}"),
+                None => format!("res-{filename}"),
+            };
+            let packed_name = if raw_name.ends_with(".bin") {
+                raw_name
+            } else {
+                format!("{raw_name}.bin")
+            };
+            std::fs::write(dir.join(&packed_name), &res_bytes)?;
+            let mut entry = serde_json::json!({
+                "src": packed_name,
+                "dst": format!("/data/canopus/m.{}/{filename}", project.id()),
+                "size": res_bytes.len(),
+            });
+            if let Some(tb) = &res.target_backend {
+                entry["target"] = serde_json::json!(tb);
+            }
+            installer_resources.push(entry);
+        }
         let config = serde_json::json!({
             "token": project.id(),
             "title": project.id(),
             "max_size": INSTALLER_MAX_SIZE,
             "stem": project.id(),
             "assets": [],
+            "resources": installer_resources,
             "targets": targets,
         });
         let mut source = std::fs::read_to_string(template.join("main.lua"))?;

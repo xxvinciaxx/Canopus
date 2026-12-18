@@ -24,7 +24,6 @@ PRODUCTS = {
     # must never offer it for another firmware. 64 KiB is the stock modlib
     # file-size limit the module is linked against.
     'data-quota-lift': ('data_quota_lift', 'Data Quota Lift', 65536, []),
-    'refetch': ('refetch', 'ReFetch', 262144, []),
 }
 # Device families that share one installer transport. The Band 9 Pro (3.1.190)
 # runs the same staged loader and /dev/canopus flow as the Band 9 (3.1.32); its
@@ -56,7 +55,6 @@ PRODUCT_TARGETS = {
     'resource-hook': ['xiaomi-band-11-4.100.139', 'xiaomi-band-11-4.100.155',
                       'xiaomi-band-10-pro-3.101.043'],
     'data-quota-lift': ['xiaomi-band-11-4.100.155'],
-    'refetch': ['xiaomi-band-10-pro-3.101.036', 'xiaomi-band-10-pro-3.101.043'],
 }
 
 
@@ -92,7 +90,7 @@ def render(product, targets, module_id=None):
             runtime_pending=False,
             build=pack.get('firmware_build'))
     config = dict(token=token, title=title, max_size=maximum, stem=product,
-                  assets=assets, targets=configs)
+                  assets=assets, resources=[], targets=configs)
     family = ROOT / 'watchfaces/canopus-installer-prod/xiaomi-band-11'
     template = ROOT / 'watchfaces/module-installer-prod/src'
     source = (template / 'main.lua').read_text()

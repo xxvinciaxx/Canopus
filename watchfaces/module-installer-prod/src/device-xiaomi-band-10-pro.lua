@@ -28,6 +28,15 @@ local function prepare_inbox(checkpoint)
     execute("mkdir /data/canopus")
     execute("mkdir /data/canopus/inbox")
 end
+local function prepare_dir(dir)
+    if type(execute) ~= "function" or type(dir) ~= "string" then return end
+    if not dir:match("^/data/canopus/[%w%._/%-]+$") or dir:find("%.%.", 1, true) then return end
+    local cur = "/data/canopus"
+    for seg in dir:sub(#cur + 2):gmatch("[^/]+") do
+        cur = cur .. "/" .. seg
+        execute("mkdir " .. cur)
+    end
+end
 local function failure_detail(_, exchange)
     -- CANOPUS_CMD_QUERY_DEVICE (9): 36-byte reply header + 88-byte payload;
     -- the Supervisor's last error code is the payload word at offset 24.

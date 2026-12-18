@@ -82,6 +82,55 @@ local function write_file(path, data)
     check(ok and result and (type(result) ~= "number" or result == #data)
         and closed and close_result, "写入失败：" .. path)
 end
+local STREAM_CHUNK = 8192
+local function copy_file_stream(src_path, dst_path, expected_size)
+    local src = io.open(src_path, "rb")
+    check(src, "缺少资源：" .. src_path)
+    local dst = io.open(dst_path, "wb")
+    if not dst then
+        pcall(src.close, src)
+        error("无法打开：" .. dst_path, 0)
+    end
+    local total = 0
+    while true do
+        local ok_r, chunk = pcall(src.read, src, STREAM_CHUNK)
+        if not ok_r then
+            pcall(src.close, src); pcall(dst.close, dst)
+            error("读取失败：" .. src_path, 0)
+        end
+        if not chunk or #chunk == 0 then break end
+        local ok_w, res_w = pcall(dst.write, dst, chunk)
+        if not ok_w or not res_w or (type(res_w) == "number" and res_w ~= #chunk) then
+            pcall(src.close, src); pcall(dst.close, dst)
+            error("写入失败：" .. dst_path, 0)
+        end
+        total = total + #chunk
+    end
+    local c1, r1 = pcall(src.close, src)
+    local c2, r2 = pcall(dst.close, dst)
+    check(c1 and r1 and c2 and r2, "关闭失败：" .. dst_path)
+    if expected_size ~= nil then
+        check(total == expected_size, "资源大小不匹配：" .. dst_path)
+    end
+    -- Streaming byte-for-byte verification with constant memory footprint.
+    local vsrc = io.open(src_path, "rb")
+    local vdst = io.open(dst_path, "rb")
+    check(vsrc and vdst, "回读打开失败：" .. dst_path)
+    local verified = 0
+    while true do
+        local ok1, a = pcall(vsrc.read, vsrc, STREAM_CHUNK)
+        local ok2, b = pcall(vdst.read, vdst, STREAM_CHUNK)
+        if not ok1 or not ok2 or a ~= b then
+            pcall(vsrc.close, vsrc); pcall(vdst.close, vdst)
+            error("资源校验失败：" .. dst_path, 0)
+        end
+        if not a or #a == 0 then break end
+        verified = verified + #a
+    end
+    pcall(vsrc.close, vsrc)
+    pcall(vdst.close, vdst)
+    check(verified == total, "资源校验长度不匹配：" .. dst_path)
+end
 local function device_exchange(request, size)
     -- Request and result must remain synchronous: Supervisor shares a mailbox.
     local f = io.open(ENDPOINT, "wb")
@@ -149,6 +198,18 @@ local function install()
         write_file(path, item[2])
         checkpoint("回读校验：" .. item[1])
         check(read_all(path) == item[2], "Staged file verification failed")
+    end
+    for _, res in ipairs(CONFIG.resources or {}) do
+        if res.target == nil or res.target == target.id then
+            local dst = res.dst
+            check(type(dst) == "string" and dst:sub(1, 14) == "/data/canopus/"
+                and not dst:find("..", 1, true), "非法资源目标路径：" .. tostring(dst))
+            local parent = dst:match("^(.*)/[^/]+$")
+            if parent and type(prepare_dir) == "function" then prepare_dir(parent) end
+            local label = dst:match("([^/]+)$") or res.src
+            checkpoint("解压资源：" .. label)
+            copy_file_stream(SCRIPT_PATH .. res.src, dst, res.size)
+        end
     end
     checkpoint("提交签名验证与安装请求")
     local payload = CONFIG.token .. "\0"

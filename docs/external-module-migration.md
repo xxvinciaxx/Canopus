@@ -1,6 +1,6 @@
 # 外部模块迁移指南（P3.8，2026-10-14）
 
-适用对象：Bluetooth Audio、Lyra、Resource Hook、Data Quota Lift、ReFetch 等位于本仓库之外的模块仓库。
+适用对象：Bluetooth Audio、Lyra、Resource Hook、Data Quota Lift 等位于本仓库之外的模块仓库。
 这些变更是有意的破坏性变更（K1/K9/K11）：**旧 Supervisor 须重装，旧 registry / 旧 inbox 文件会被拒绝**。
 
 ## 1. 去签名，换新回执（必做）
