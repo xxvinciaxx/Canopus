@@ -52,7 +52,13 @@ static int l2_native_timer_start(uintptr_t loop_addr, void *timer,
 #define L2_RX_SLOTS 16u
 #define L2_RX_FALLBACK_SLOTS 4u
 #define L2_QUEUE_SIZE 4u
-#define L2_EVENT_QUEUE_SIZE 2u
+/* Watch-to-phone CanopusConnect events. Defaults to 2 static slots (preserving upstream tests
+ * and low-RAM targets). Targets with ample heap (e.g. o65m) may define -DL2_EVENT_SLOTS=8u to
+ * allocate a deeper ring on the heap with automatic fallback to the 2-slot static ring. */
+#define L2_EVENT_FALLBACK_SLOTS 2u
+#ifndef L2_EVENT_SLOTS
+#define L2_EVENT_SLOTS L2_EVENT_FALLBACK_SLOTS
+#endif
 /* Requests one owner tick may serve: as many as the response queue can take. A phone that keeps
  * several CanopusConnect messages in flight has them answered in one 10 ms tick instead of one
  * per tick, so the tick period stops being the throughput ceiling. */
@@ -98,7 +104,9 @@ struct l2_tx {
  * fill the response queue; the Bluetooth owner gives each queue its turn. */
 static struct l2_tx s_responses[L2_QUEUE_SIZE];
 static uint32_t s_tx_read, s_tx_write;
-static struct l2_tx s_events[L2_EVENT_QUEUE_SIZE];
+static struct l2_tx s_event_fallback[L2_EVENT_FALLBACK_SLOTS];
+static struct l2_tx *s_events;
+static uint32_t s_event_slots;
 static uint32_t s_ev_read, s_ev_write;
 /* A response just left while an event waited: the event goes next (see l2_bt_tick). */
 static int s_event_turn;
@@ -179,25 +187,50 @@ static void l2_rx(uint16_t handle, uint8_t channel, uint8_t opcode,
 static void l2_ring_init(void)
 {
     struct canopus_supervisor_v1 *sup;
-    struct l2_request *ring = 0;
-    uint32_t slots = L2_RX_FALLBACK_SLOTS, mask;
-    if (s_requests != 0) return;
+    uint32_t mask;
+    if (s_requests != 0 && s_events != 0) return;
     sup = canopus_supervisor_get();
-    if (sup != 0 && sup->platform != 0 && sup->platform->heap_alloc != 0) {
-        ring = (struct l2_request *)sup->platform->heap_alloc(sup->platform_cookie,
-            (uint32_t)(L2_RX_SLOTS * sizeof(struct l2_request)));
+    if (s_requests == 0) {
+        struct l2_request *ring = 0;
+        uint32_t slots = L2_RX_FALLBACK_SLOTS;
+        if (sup != 0 && sup->platform != 0 && sup->platform->heap_alloc != 0) {
+            ring = (struct l2_request *)sup->platform->heap_alloc(sup->platform_cookie,
+                (uint32_t)(L2_RX_SLOTS * sizeof(struct l2_request)));
+        }
+        if (ring != 0) {
+            canopus_memset(ring, 0, L2_RX_SLOTS * sizeof(struct l2_request));
+            slots = L2_RX_SLOTS;
+        } else {
+            ring = s_request_fallback;
+        }
+        mask = l2_lock();
+        s_read = s_write = 0u;
+        s_request_slots = slots;
+        s_requests = ring;
+        l2_unlock(mask);
     }
-    if (ring != 0) {
-        canopus_memset(ring, 0, L2_RX_SLOTS * sizeof(struct l2_request));
-        slots = L2_RX_SLOTS;
-    } else {
-        ring = s_request_fallback;
+    if (s_events == 0) {
+        struct l2_tx *ev_ring = 0;
+        uint32_t ev_slots = L2_EVENT_FALLBACK_SLOTS;
+#if L2_EVENT_SLOTS > L2_EVENT_FALLBACK_SLOTS
+        if (sup != 0 && sup->platform != 0 && sup->platform->heap_alloc != 0) {
+            ev_ring = (struct l2_tx *)sup->platform->heap_alloc(sup->platform_cookie,
+                (uint32_t)(L2_EVENT_SLOTS * sizeof(struct l2_tx)));
+        }
+        if (ev_ring != 0) {
+            canopus_memset(ev_ring, 0, L2_EVENT_SLOTS * sizeof(struct l2_tx));
+            ev_slots = L2_EVENT_SLOTS;
+        } else
+#endif
+        {
+            ev_ring = s_event_fallback;
+        }
+        mask = l2_lock();
+        s_ev_read = s_ev_write = 0u;
+        s_event_slots = ev_slots;
+        s_events = ev_ring;
+        l2_unlock(mask);
     }
-    mask = l2_lock();
-    s_read = s_write = 0u;
-    s_request_slots = slots;
-    s_requests = ring;
-    l2_unlock(mask);
 }
 
 static void l2_attach(void)
@@ -288,17 +321,19 @@ static void l2_bt_tick(void *timer)
      * requests in flight a response is nearly always queued, and a module's events -- its flow
      * control among them -- would otherwise only leave in a lull. A Manager response waits at
      * most one tick for an event. */
-    if (s_event_turn && l2_drain(s_events, L2_EVENT_QUEUE_SIZE, &s_ev_read)) {
+    if (s_event_turn && s_events != 0 && l2_drain(s_events, s_event_slots, &s_ev_read)) {
         s_event_turn = 0;
     } else if (l2_drain(s_responses, L2_QUEUE_SIZE, &s_tx_read)) {
-        s_event_turn = s_events[s_ev_read].state == 2u;
+        s_event_turn = s_events != 0 && s_events[s_ev_read].state == 2u;
+    } else if (s_events != 0) {
+        (void)l2_drain(s_events, s_event_slots, &s_ev_read);
+        s_event_turn = 0;
     } else {
-        (void)l2_drain(s_events, L2_EVENT_QUEUE_SIZE, &s_ev_read);
         s_event_turn = 0;
     }
     period = (s_requests != 0 && s_requests[s_read].state != 0u) ||
              s_responses[s_tx_read].state != 0u ||
-             s_events[s_ev_read].state != 0u ? 2u : 10u;
+             (s_events != 0 && s_events[s_ev_read].state != 0u) ? 2u : 10u;
     (void)l2_bt_start(period);
 }
 
@@ -441,11 +476,11 @@ int sup_l2_send(void *cookie, uint8_t channel, const void *payload, uint16_t len
 int sup_l2_event(void *cookie, const void *frame, uint16_t len)
 {
     (void)cookie;
-    if (!l2_peer_live()) return CANOPUS_SVC_ERR_STATE;
+    if (!l2_peer_live() || s_events == 0) return CANOPUS_SVC_ERR_STATE;
     if (frame == 0 || len == 0u || len > L2_FRAME_MAX) return CANOPUS_SVC_ERR_IO;
     /* The bluetooth timer is started by the first encrypted request, which also
      * makes s_connected true, so it is already running here. */
-    return l2_enqueue(s_events, L2_EVENT_QUEUE_SIZE, &s_ev_write, s_last_handle, s_last_session,
+    return l2_enqueue(s_events, s_event_slots, &s_ev_write, s_last_handle, s_last_session,
                       CANOPUS_L2_CHANNEL, frame, len) == 0 ? 0 : CANOPUS_SVC_ERR_BUSY;
 }
 
