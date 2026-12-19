@@ -225,6 +225,7 @@ struct canopus_target_launcher_entry {
     uint8_t closing; /* finish paused pages as they resume during app close */
     uint32_t pending_route; /* destination + 1, held until its bind completes */
     char package[CANOPUS_SUP_NATIVE_PACKAGE_MAX];
+    char route_names[CANOPUS_TARGET_MODULE_PAGES][16];
     struct canopus_target_page *native_pages[CANOPUS_NATIVE_APP_PAGES_MAX];
     uint32_t native_page_count;
     char label[CANOPUS_LAUNCHER_LABEL_MAX];
@@ -250,6 +251,7 @@ static struct canopus_target_page
 static uint32_t manager_active_pages;
 static uint32_t manager_pending_detail;
 static uint32_t manager_pending_ui_slot; /* module slot + 1 */
+static char manager_last_detail_id[CANOPUS_MANAGER_MODULE_ID_MAX];
 static uint8_t manager_session_ready;
 
 _Static_assert(CANOPUS_MANAGER_TARGET_APP_ID <= UINT16_C(0x00FF),
@@ -605,18 +607,17 @@ static int target_select_page_view(
         return canopus_manager_goto(&manager_model,
                                     CANOPUS_MANAGER_VIEW_MODULE_LIST, 0u);
     case CANOPUS_TARGET_PAGE_DETAIL:
-        selected = manager_model.selected;
         if (context->detail_module_id[0] != '\0') {
             uint32_t i;
             for (i = 0u; i < manager_model.module_count; i++) {
                 if (strings_differ(context->detail_module_id,
                                    manager_model.modules[i].module_id) == 0) {
-                    selected = i;
-                    manager_model.selected = selected;
+                    manager_model.selected = i;
                     break;
                 }
             }
         }
+        selected = manager_model.selected;
         if (selected >= manager_model.module_count) {
             return -1;
         }
@@ -668,6 +669,10 @@ static int32_t target_route(void *cookie,
     uint32_t source_page;
 
     (void)cookie;
+    source = context_for_native(native);
+    if (source == NULL || !source->view.active || !source->view.interactive) {
+        return CANOPUS_UI_ERR_STATE;
+    }
     switch (route) {
     case CANOPUS_MANAGER_ROUTE_OVERVIEW:
         target_page = CANOPUS_TARGET_PAGE_OVERVIEW;
@@ -678,9 +683,27 @@ static int32_t target_route(void *cookie,
     case CANOPUS_MANAGER_ROUTE_MODULE_DETAIL:
         target_page = CANOPUS_TARGET_PAGE_DETAIL;
         manager_pending_detail = manager_model.selected + 1u;
+        if (manager_model.selected < manager_model.module_count) {
+            canopus_memcpy(manager_last_detail_id,
+                           manager_model.modules[manager_model.selected].module_id,
+                           sizeof(manager_last_detail_id));
+        }
         break;
     case CANOPUS_MANAGER_ROUTE_MODULE_UI:
         target_page = CANOPUS_TARGET_PAGE_MODULE_UI;
+        if (source->page_index == CANOPUS_TARGET_PAGE_DETAIL &&
+            source->detail_module_id[0] != '\0') {
+            uint32_t i;
+            for (i = 0u; i < manager_model.module_count; i++) {
+                if (strings_differ(source->detail_module_id,
+                                   manager_model.modules[i].module_id) == 0) {
+                    manager_model.selected = i;
+                    break;
+                }
+            }
+            canopus_memcpy(manager_last_detail_id, source->detail_module_id,
+                           sizeof(manager_last_detail_id));
+        }
         if (manager_model.selected >= manager_model.module_count) {
             return CANOPUS_UI_ERR_STATE;
         }
@@ -691,10 +714,6 @@ static int32_t target_route(void *cookie,
         break;
     default:
         return CANOPUS_UI_ERR_ARGUMENT;
-    }
-    source = context_for_native(native);
-    if (source == NULL || !source->view.active || !source->view.interactive) {
-        return CANOPUS_UI_ERR_STATE;
     }
     source_page = (uint32_t)source->page_index;
     if (target_page == source_page) {
@@ -801,10 +820,7 @@ static int manager_page_on_create(struct canopus_target_page *page,
         return -1;
     }
     if ((uint32_t)page->page_id == CANOPUS_TARGET_PAGE_DETAIL) {
-        requested_detail = (uint32_t)(uintptr_t)start_data;
-        if (requested_detail == 0u) {
-            requested_detail = manager_pending_detail;
-        }
+        requested_detail = manager_pending_detail;
     }
     canopus_manager_target_record.create_count += 1u;
     canopus_manager_target_record.root_object = (uintptr_t)root;
@@ -840,22 +856,44 @@ static int manager_page_on_create(struct canopus_target_page *page,
         }
         manager_session_ready = 1u;
     }
-    if (context->page_index == CANOPUS_TARGET_PAGE_DETAIL &&
-        requested_detail != 0u) {
-        uint32_t selected = requested_detail - 1u;
-        if (selected >= manager_model.module_count) {
-            return -1;
+    if (context->page_index == CANOPUS_TARGET_PAGE_DETAIL) {
+        uint32_t selected = manager_model.selected;
+        int resolved = 0;
+
+        if (requested_detail != 0u &&
+            requested_detail - 1u < manager_model.module_count) {
+            selected = requested_detail - 1u;
+            resolved = 1;
+        } else if (manager_last_detail_id[0] != '\0') {
+            /* o65m destroys hidden pages via on_ui_destroy when MODULE_UI
+             * pushes on top of DETAIL, dropping manager_active_pages to 0 and
+             * zeroing manager_model. Restore the owning module on back-pop. */
+            uint32_t i;
+            for (i = 0u; i < manager_model.module_count; i++) {
+                if (strings_differ(manager_last_detail_id,
+                                   manager_model.modules[i].module_id) == 0) {
+                    selected = i;
+                    resolved = 1;
+                    break;
+                }
+            }
         }
-        manager_model.selected = selected;
-        canopus_manager_target_record.detail_selected = selected;
-        canopus_memcpy(context->detail_module_id,
-                       manager_model.modules[selected].module_id,
-                       sizeof(context->detail_module_id));
-    } else if (context->page_index == CANOPUS_TARGET_PAGE_DETAIL &&
-               manager_model.selected < manager_model.module_count) {
-        canopus_memcpy(context->detail_module_id,
-                       manager_model.modules[manager_model.selected].module_id,
-                       sizeof(context->detail_module_id));
+        if (!resolved) {
+            uint32_t sd = (uint32_t)(uintptr_t)start_data;
+            if (sd != 0u && sd - 1u < manager_model.module_count) {
+                selected = sd - 1u;
+            }
+        }
+        if (selected < manager_model.module_count) {
+            manager_model.selected = selected;
+            canopus_manager_target_record.detail_selected = selected;
+            canopus_memcpy(context->detail_module_id,
+                           manager_model.modules[selected].module_id,
+                           sizeof(context->detail_module_id));
+            canopus_memcpy(manager_last_detail_id,
+                           manager_model.modules[selected].module_id,
+                           sizeof(manager_last_detail_id));
+        }
     }
     if (target_select_page_view(context) != 0) {
         return -1;
@@ -902,7 +940,7 @@ void canopus_manager_native_refresh(void)
 {
     uint32_t i;
     if (!manager_session_ready) return;
-    for (i = 0u; i < CANOPUS_TARGET_MANAGER_PAGES; i++) {
+    for (i = CANOPUS_TARGET_MANAGER_PAGES; i-- != 0u;) {
         struct canopus_target_page_context *context = &manager_pages[i];
         if (!context->view.active || !context->view.interactive) continue;
         if (target_refresh_model() == 0 && target_select_page_view(context) == 0)
@@ -1589,9 +1627,17 @@ static void launcher_entry_init(struct canopus_target_launcher_entry *entry,
      * them through the firmware stack. page_count 0 means the Supervisor's
      * default single page (a module that only ever renders one screen). */
     for (route = 0u; route < page_count; route++) {
+        static const char hex[] = "0123456789abcdef";
         struct canopus_target_page *page = &entry->pages[route];
+        char *rname = entry->route_names[route];
+        rname[0] = 'c'; rname[1] = 'n'; rname[2] = 'p'; rname[3] = '_';
+        rname[4] = hex[(app_id >> 4) & 0x0fu];
+        rname[5] = hex[app_id & 0x0fu];
+        rname[6] = '_';
+        rname[7] = (char)('0' + (route & 0x07u));
+        rname[8] = '\0';
         canopus_memset(page, 0, sizeof(*page));
-        page->page_name = page_name_module_ui;
+        page->page_name = rname;
         page->page_id = (uint16_t)route;
         page->app_id = app_id;
         page->on_signal = manager_on_signal;
