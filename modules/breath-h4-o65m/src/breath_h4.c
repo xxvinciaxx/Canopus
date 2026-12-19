@@ -10,11 +10,12 @@
 
 #include "canopus_module_entry.h"
 #include "canopus_ui.h"
+#include "../../h4_health_ui.h"
 #include "canopus_target_config.h"
 #include "breath_engine.h"
 
 #define BREATH_H4_MODULE_ID      "breath_h4"
-#define BREATH_H4_MODULE_VERSION "1.0.0"
+#define BREATH_H4_MODULE_VERSION "1.1.0"
 
 #define PATH_RES_LAUNCH "/data/canopus/m.breath_h4/breath_launcher.bin"
 #define PATH_RES_HERO   "/data/canopus/m.breath_h4/breath_hero.bin"
@@ -243,8 +244,15 @@ static void add_image(const struct canopus_context_v1 *ctx,
     cp.minimum = 0;
     cp.maximum = 0;
     cp.step = 0;
-    cp.resource_id = 0u;
-    (void)ctx->ui->component(tree, key, CANOPUS_UI_NODE_IMAGE, &cp);
+    cp.resource_id = 1u;
+    if (!ctx->ui->node_set_layout) return;
+    if (ctx->ui->component(tree, key, CANOPUS_UI_NODE_IMAGE, &cp) == CANOPUS_UI_OK) {
+        struct canopus_ui_layout_v1 layout = CANOPUS_UI_LAYOUT_DEFAULT;
+        layout.width = layout.height = 64;
+        layout.align = CANOPUS_UI_ALIGN_CENTER;
+        layout.margin_top = 8;
+        (void)ctx->ui->node_set_layout(tree, key, &layout);
+    }
 }
 
 static void fire_haptic(const struct canopus_context_v1 *ctx, uint32_t preset)
@@ -282,7 +290,7 @@ static int32_t render(const struct canopus_context_v1 *ctx,
     if (ctx->ui->tree_begin(ui, &tree) != CANOPUS_UI_OK) return CANOPUS_UI_ERR_STATE;
 
     page.struct_size = sizeof(page);
-    page.title = "呼吸 H4";
+    page.title = "呼吸";
     page.title_len = str_len(page.title);
     (void)ctx->ui->navigation_page(tree, 1u, &page);
 
@@ -294,6 +302,7 @@ static int32_t render(const struct canopus_context_v1 *ctx,
         sec.title = "训练设置";
         sec.title_len = str_len(sec.title);
         (void)ctx->ui->section(tree, 10u, &sec);
+        h4_card(ctx, tree, 10u, 0x111E22u);
 
         pos = 0u;
         pos = append_u32(buf1, pos, sizeof(buf1), breath_duration_minutes(s_eng.duration_idx));
@@ -312,6 +321,7 @@ static int32_t render(const struct canopus_context_v1 *ctx,
         sec.title = "本次摘要";
         sec.title_len = str_len(sec.title);
         (void)ctx->ui->section(tree, 30u, &sec);
+        h4_card(ctx, tree, 30u, 0x111E22u);
 
         pos = 0u;
         pos = append_u32(buf1, pos, sizeof(buf1), breath_duration_minutes(s_eng.duration_idx));
@@ -332,21 +342,29 @@ static int32_t render(const struct canopus_context_v1 *ctx,
         uint32_t ph_s  = breath_engine_phase_remaining_sec(&s_eng);
         uint32_t col   = phase_color(s_eng.phase);
 
+        sec.struct_size = sizeof(sec);
+        sec.title = "";
+        sec.title_len = 0u;
+        (void)ctx->ui->section(tree, 39u, &sec);
+        h4_card(ctx, tree, 39u, s_eng.phase == BREATH_PHASE_HOLD ? 0x122338u :
+                              s_eng.phase == BREATH_PHASE_EXHALE ? 0x10291Fu : 0x0B292Cu);
         add_image(ctx, tree, 2u, PATH_RES_HERO);
         add_text(ctx, tree, 40u, phase_title(s_eng.phase), CANOPUS_UI_TEXT_TITLE, col, 0u);
 
         pos = 0u;
-        pos = append_str(buf1, pos, sizeof(buf1), "本阶段剩余 ");
+        pos = append_str(buf1, pos, sizeof(buf1), "还剩 ");
         pos = append_u32(buf1, pos, sizeof(buf1), ph_s);
         (void)append_str(buf1, pos, sizeof(buf1), " 秒");
         add_text(ctx, tree, 41u, buf1, CANOPUS_UI_TEXT_BODY, H4_RGB_MUTED, 0u);
 
-        add_progress(ctx, tree, 42u, (int32_t)s_eng.phase_permille, 1000, col);
+        add_progress(ctx, tree, 42u, (int32_t)h4_breath_fill(s_eng.phase_permille), 1000, col);
+        (void)ctx->ui->end(tree);
 
         sec.struct_size = sizeof(sec);
         sec.title = "训练进度";
         sec.title_len = str_len(sec.title);
         (void)ctx->ui->section(tree, 43u, &sec);
+        h4_card(ctx, tree, 43u, 0x111E22u);
 
         pos = 0u;
         pos = append_u2(buf2, pos, sizeof(buf2), rem_s / 60u);
@@ -542,7 +560,8 @@ static int32_t mod_activate(const struct canopus_context_v1 *ctx)
     if (ctx == 0 || ctx->ui == 0) return -1;
     breath_engine_init(&s_eng);
     rc = ctx->ui->set_entry(ctx, &s_ui_entry);
-    if (rc == 0 && ctx->launcher != 0 && ctx->launcher->register_app != 0) {
+    if (rc == 0 && canopus_services_has(ctx, CANOPUS_SVC_LAUNCHER, 1) &&
+        ctx->launcher != 0 && ctx->launcher->register_app != 0) {
         (void)ctx->launcher->register_app(ctx, &s_launcher_entry);
     }
     return rc;

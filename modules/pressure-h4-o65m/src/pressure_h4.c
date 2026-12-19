@@ -12,11 +12,12 @@
 
 #include "canopus_module_entry.h"
 #include "canopus_ui.h"
+#include "../../h4_health_ui.h"
 #include "canopus_target_config.h"
 #include "pressure_parser.h"
 
 #define PRESSURE_H4_MODULE_ID      "pressure_h4"
-#define PRESSURE_H4_MODULE_VERSION "1.0.0"
+#define PRESSURE_H4_MODULE_VERSION "1.1.0"
 
 /* Verified NuttX VFS open() flag on o65m (NOT Linux). */
 #define NUTTX_O_RDONLY 0x0001
@@ -246,6 +247,7 @@ static int32_t render(const struct canopus_context_v1 *ctx,
                 sizeof(sec), "今日压力", str_len("今日压力")
             };
             rc = ctx->ui->section(tree, 2u, &sec);
+            if (rc == CANOPUS_UI_OK) h4_card(ctx, tree, 2u, 0x112329u);
         }
         if (rc == CANOPUS_UI_OK) {
             rc = add_hero_image(ctx, tree, 3u, PATH_RES_NODATA, 80, 80);
@@ -282,12 +284,13 @@ static int32_t render(const struct canopus_context_v1 *ctx,
 
         if (rc == CANOPUS_UI_OK) {
             struct canopus_ui_section_props_v1 sec = {
-                sizeof(sec), "当前压力", str_len("当前压力")
+                sizeof(sec), "最近一次", str_len("最近一次")
             };
             rc = ctx->ui->section(tree, 2u, &sec);
+            if (rc == CANOPUS_UI_OK) h4_card(ctx, tree, 2u, 0x112329u);
         }
         if (rc == CANOPUS_UI_OK) {
-            rc = add_hero_image(ctx, tree, 3u, tier_image_path(s_pr.tier), 120, 120);
+            rc = add_hero_image(ctx, tree, 3u, tier_image_path(s_pr.tier), 160, 160);
         }
         if (rc == CANOPUS_UI_OK) {
             struct canopus_ui_text_props_v1 t = {
@@ -320,6 +323,7 @@ static int32_t render(const struct canopus_context_v1 *ctx,
                 sizeof(sec), "压力分布", str_len("压力分布")
             };
             rc = ctx->ui->section(tree, 7u, &sec);
+            if (rc == CANOPUS_UI_OK) h4_card(ctx, tree, 7u, 0x161923u);
         }
         if (rc == CANOPUS_UI_OK) rc = add_status(ctx, tree, 8u,  "放松 1-29", relax_str);
         if (rc == CANOPUS_UI_OK) rc = add_progress(ctx, tree, 9u,  (int32_t)s_pr.relax_pct, 100, H4_RGB_RELAX);
@@ -342,7 +346,7 @@ static int32_t render(const struct canopus_context_v1 *ctx,
     if (rc == CANOPUS_UI_OK) {
         struct canopus_ui_action_row_props_v1 act = {
             sizeof(act), "刷新压力数据", str_len("刷新压力数据"),
-            "读取 pr_today_detail", str_len("读取 pr_today_detail"),
+            "更新最近记录和今日分布", str_len("更新最近记录和今日分布"),
             EV_REFRESH, 1u
         };
         rc = ctx->ui->action_row(tree, 17u, &act);
@@ -426,7 +430,8 @@ static int32_t mod_activate(const struct canopus_context_v1 *ctx)
     int32_t rc;
     if (ctx == 0 || ctx->ui == 0) return -1;
     rc = ctx->ui->set_entry(ctx, &s_ui_entry);
-    if (rc == 0 && ctx->launcher != 0 && ctx->launcher->register_app != 0) {
+    if (rc == 0 && canopus_services_has(ctx, CANOPUS_SVC_LAUNCHER, 1) &&
+        ctx->launcher != 0 && ctx->launcher->register_app != 0) {
         /* Register desktop Launcher icon (gracefully ignored if BUSY/unsupported). */
         (void)ctx->launcher->register_app(ctx, &s_launcher_entry);
     }

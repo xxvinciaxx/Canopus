@@ -11,11 +11,12 @@
 
 #include "canopus_module_entry.h"
 #include "canopus_ui.h"
+#include "../../h4_health_ui.h"
 #include "canopus_target_config.h"
 #include "sleep_parser.h"
 
 #define SLEEP_H4_MODULE_ID      "sleep_h4"
-#define SLEEP_H4_MODULE_VERSION "1.0.0"
+#define SLEEP_H4_MODULE_VERSION "1.1.0"
 
 /* Verified NuttX VFS open() flag on o65m (NOT Linux). */
 #define NUTTX_O_RDONLY 0x0001
@@ -267,6 +268,7 @@ static int32_t render(const struct canopus_context_v1 *ctx,
                 sizeof(sec), "今日睡眠", str_len("今日睡眠")
             };
             rc = ctx->ui->section(tree, 2u, &sec);
+            if (rc == CANOPUS_UI_OK) h4_card(ctx, tree, 2u, 0x17162Eu);
         }
         if (rc == CANOPUS_UI_OK) {
             rc = add_hero_image(ctx, tree, 3u, PATH_RES_NODATA, 80, 80);
@@ -308,6 +310,7 @@ static int32_t render(const struct canopus_context_v1 *ctx,
                 sizeof(sec), "总睡眠时长", str_len("总睡眠时长")
             };
             rc = ctx->ui->section(tree, 2u, &sec);
+            if (rc == CANOPUS_UI_OK) h4_card(ctx, tree, 2u, 0x17162Eu);
         }
         if (rc == CANOPUS_UI_OK) {
             rc = add_hero_image(ctx, tree, 3u, PATH_RES_HERO, 80, 80);
@@ -324,7 +327,7 @@ static int32_t render(const struct canopus_context_v1 *ctx,
                 (void)ctx->ui->node_set_visual(tree, 4u, &vis);
             }
         }
-        if (rc == CANOPUS_UI_OK) rc = add_status(ctx, tree, 5u, "入睡 - 醒来", window_str);
+        if (rc == CANOPUS_UI_OK) rc = add_status(ctx, tree, 5u, "入睡至醒来", window_str);
         if (rc == CANOPUS_UI_OK) rc = add_status(ctx, tree, 6u, "睡眠画像", animal_label(s_sleep.animal));
         if (rc == CANOPUS_UI_OK) rc = ctx->ui->end(tree);
 
@@ -344,12 +347,13 @@ static int32_t render(const struct canopus_context_v1 *ctx,
                     sizeof(sec), "睡眠分期", str_len("睡眠分期")
                 };
                 rc = ctx->ui->section(tree, 7u, &sec);
+                if (rc == CANOPUS_UI_OK) h4_card(ctx, tree, 7u, 0x161923u);
             }
             if (rc == CANOPUS_UI_OK) rc = add_status(ctx, tree, 8u, "深睡", deep_str);
             if (rc == CANOPUS_UI_OK) rc = add_progress(ctx, tree, 9u, (int32_t)s_sleep.deep_pct, 100, H4_RGB_DEEP);
             if (rc == CANOPUS_UI_OK) rc = add_status(ctx, tree, 10u, "浅睡", light_str);
             if (rc == CANOPUS_UI_OK) rc = add_progress(ctx, tree, 11u, (int32_t)s_sleep.light_pct, 100, H4_RGB_LIGHT);
-            if (rc == CANOPUS_UI_OK) rc = add_status(ctx, tree, 12u, "快速眼动 REM", rem_str);
+            if (rc == CANOPUS_UI_OK) rc = add_status(ctx, tree, 12u, "快速眼动", rem_str);
             if (rc == CANOPUS_UI_OK) rc = add_progress(ctx, tree, 13u, (int32_t)s_sleep.rem_pct, 100, H4_RGB_REM);
             if (rc == CANOPUS_UI_OK) rc = add_status(ctx, tree, 14u, "清醒", wake_str);
             if (rc == CANOPUS_UI_OK) rc = ctx->ui->end(tree);
@@ -360,9 +364,7 @@ static int32_t render(const struct canopus_context_v1 *ctx,
     if (s_hrv.valid) {
         uint32_t pos = 0u;
         pos = append_u32(hrv_str, pos, sizeof(hrv_str), s_hrv.rmssd);
-        pos = append_str(hrv_str, pos, sizeof(hrv_str), " ms (SDNN ");
-        pos = append_u32(hrv_str, pos, sizeof(hrv_str), s_hrv.sdnn);
-        (void)append_str(hrv_str, pos, sizeof(hrv_str), ")");
+        (void)append_str(hrv_str, pos, sizeof(hrv_str), " ms");
 
         pos = 0u;
         pos = append_u32(hr_str, pos, sizeof(hr_str), s_hrv.hr);
@@ -370,13 +372,23 @@ static int32_t render(const struct canopus_context_v1 *ctx,
 
         if (rc == CANOPUS_UI_OK) {
             struct canopus_ui_section_props_v1 sec = {
-                sizeof(sec), "睡眠 HRV (hrv_engine)", str_len("睡眠 HRV (hrv_engine)")
+                sizeof(sec), "心率变异性", str_len("心率变异性")
             };
             rc = ctx->ui->section(tree, 15u, &sec);
+            if (rc == CANOPUS_UI_OK) h4_card(ctx, tree, 15u, 0x10231Eu);
         }
         if (rc == CANOPUS_UI_OK) rc = add_status(ctx, tree, 16u, "RMSSD", hrv_str);
+        if (rc == CANOPUS_UI_OK && s_hrv.sdnn > 0u) {
+            pos = append_u32(hrv_str, 0u, sizeof(hrv_str), s_hrv.sdnn);
+            (void)append_str(hrv_str, pos, sizeof(hrv_str), " ms");
+            rc = add_status(ctx, tree, 21u, "SDNN", hrv_str);
+        }
         if (rc == CANOPUS_UI_OK && s_hrv.score > 0u) {
-            rc = add_progress(ctx, tree, 17u, (int32_t)(s_hrv.score > 100u ? 100u : s_hrv.score),
+            uint32_t score = s_hrv.score > 100u ? 100u : s_hrv.score;
+            pos = append_u32(hrv_str, 0u, sizeof(hrv_str), score);
+            (void)append_str(hrv_str, pos, sizeof(hrv_str), " / 100");
+            rc = add_status(ctx, tree, 22u, "恢复评分", hrv_str);
+            if (rc == CANOPUS_UI_OK) rc = add_progress(ctx, tree, 17u, (int32_t)score,
                               100, H4_RGB_HRV);
         }
         if (rc == CANOPUS_UI_OK && s_hrv.hr > 0u) {
@@ -395,7 +407,7 @@ static int32_t render(const struct canopus_context_v1 *ctx,
     if (rc == CANOPUS_UI_OK) {
         struct canopus_ui_action_row_props_v1 act = {
             sizeof(act), "刷新睡眠数据", str_len("刷新睡眠数据"),
-            "读取 view_sleep_v1", str_len("读取 view_sleep_v1"),
+            "更新睡眠时长和分期", str_len("更新睡眠时长和分期"),
             EV_REFRESH, 1u
         };
         rc = ctx->ui->action_row(tree, 20u, &act);
@@ -479,7 +491,8 @@ static int32_t mod_activate(const struct canopus_context_v1 *ctx)
     int32_t rc;
     if (ctx == 0 || ctx->ui == 0) return -1;
     rc = ctx->ui->set_entry(ctx, &s_ui_entry);
-    if (rc == 0 && ctx->launcher != 0 && ctx->launcher->register_app != 0) {
+    if (rc == 0 && canopus_services_has(ctx, CANOPUS_SVC_LAUNCHER, 1) &&
+        ctx->launcher != 0 && ctx->launcher->register_app != 0) {
         /* Register desktop Launcher icon (gracefully ignored if BUSY/unsupported). */
         (void)ctx->launcher->register_app(ctx, &s_launcher_entry);
     }
