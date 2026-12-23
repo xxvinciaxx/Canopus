@@ -23,6 +23,8 @@ struct canopus_ui_host_hooks {
                         const struct canopus_ui_host_binding *binding, int32_t result);
     void (*rendered)(struct canopus_ui_host_view *view, void *first);
     uint32_t (*time_ms)(struct canopus_ui_host_view *view);
+    const char *(*resolve_image)(struct canopus_ui_host_view *view,
+                                 const char *source, char *buffer, uint32_t capacity);
 };
 struct canopus_ui_host_msgbox_button {
     void (*callback)(void *event);
@@ -47,9 +49,7 @@ struct canopus_ui_host_dialog {
 struct canopus_ui_host_node {
     void *object;
     void *event_object;
-    /* Registered hit targets besides event_object (stock row content labels,
-       trailing element, synthesized labels). Band 11 delivers a native event
-       only to the object the finger landed on. */
+    /* Additional hit targets, including independently clickable labels. */
     void *hit_extra[3];
     void *primary;
     void *secondary;

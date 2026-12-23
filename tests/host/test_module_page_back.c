@@ -76,6 +76,13 @@ static const struct canopus_sup_platform_v1 fixture_platform = {
     .heap_alloc = fixture_alloc, .heap_release = fixture_free,
 };
 struct canopus_supervisor_v1 *canopus_supervisor_get(void) { return &fixture_supervisor; }
+const char *canopus_supervisor_resolve_bundled_path(
+    const struct canopus_supervisor_v1 *sup, uint32_t slot,
+    const char *path, char *buffer, uint32_t capacity)
+{
+    (void)sup; (void)slot; (void)buffer; (void)capacity;
+    return path;
+}
 const struct canopus_context_v1 *canopus_supervisor_context(
     struct canopus_supervisor_v1 *sup, uint32_t slot)
 {
@@ -87,6 +94,13 @@ int canopus_supervisor_ui_entry(struct canopus_supervisor_v1 *sup, uint32_t slot
 {
     if (sup != &fixture_supervisor || slot != 3u) fixture_bad_args++;
     *out = fixture_entry; return 0;
+}
+int canopus_supervisor_ui_label(struct canopus_supervisor_v1 *sup, uint32_t slot,
+                                uint32_t locale, char out[CANOPUS_UI_ENTRY_LABEL_MAX])
+{
+    (void)locale;
+    out[0] = '\0';
+    return sup == &fixture_supervisor && slot == 3u ? 0 : -1;
 }
 int32_t canopus_supervisor_ui_pump_ensure(struct canopus_supervisor_v1 *sup)
 { (void)sup; return 0; }
@@ -168,6 +182,14 @@ static int32_t fixture_back(const struct canopus_context_v1 *ctx,
     if (canopus_ui_tree_begin(ui, &pending) != 0) fixture_bad_args++;
     return fixture_mode == 0u ? 0 : 1;
 }
+static uint32_t fixture_catalog_releases;
+static void fixture_catalog_release(const struct canopus_context_v1 *ctx)
+{
+    if (ctx != &fixture_context || fixture_close_calls != 1u) fixture_bad_args++;
+    fixture_catalog_releases++;
+}
+static const struct canopus_i18n_obj fixture_i18n = { .release = fixture_catalog_release };
+
 static void fixture_close(const struct canopus_context_v1 *ctx, void *user)
 {
     if (ctx != &fixture_context || user != &fixture_mode) fixture_bad_args++;
@@ -187,6 +209,8 @@ uint32_t test_prepare(uint32_t launcher, uint32_t mode)
     fixture_supervisor.platform = &fixture_platform;
     fixture_mode = mode;
     fixture_back_calls = fixture_close_calls = fixture_released = 0u;
+    fixture_context.i18n = &fixture_i18n;
+    fixture_catalog_releases = 0u;
     fixture_apply_calls = fixture_bad_args = 0u;
     fixture_entry.struct_size = sizeof(fixture_entry);
     fixture_entry.on_open = fixture_open;
@@ -259,6 +283,7 @@ uint32_t test_state(uint32_t which)
     case 10: return fixture_resume_calls;
     case 11: return fixture_pause_calls;
     case 12: return module_navigation.source != NULL;
+    case 13: return fixture_catalog_releases;
     default: return 0xffffffffu;
     }
 }
@@ -351,3 +376,18 @@ uint32_t test_route_memory(uint32_t which)
     default:return 0u;
     }
 }
+
+/* Manager must enter the same registered module root as the launcher. */
+uint32_t test_manager_open(uint32_t fail)
+{
+    struct canopus_target_page_context *source=&manager_pages[CANOPUS_TARGET_PAGE_DETAIL];
+    source->page_index=CANOPUS_TARGET_PAGE_DETAIL;
+    source->view.active=source->view.interactive=1u;
+    manager_model.selected=0u;manager_model.module_count=1u;
+    manager_model.modules[0].slot=3u;
+    launcher_entries[0]->state=CANOPUS_TARGET_LAUNCHER_INSTALLED;
+    (void)fail;
+    return (uint32_t)target_route(NULL,&source->native,CANOPUS_MANAGER_ROUTE_MODULE_UI);
+}
+uint32_t test_manager_interactive(void)
+{ return manager_pages[CANOPUS_TARGET_PAGE_DETAIL].view.interactive; }

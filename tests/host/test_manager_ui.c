@@ -2,8 +2,12 @@
  * (CAN-UI-001..004). Uses a fake transport that echoes ACCEPTED. */
 #include "canopus_test.h"
 #include "canopus_manager.h"
+#include "canopus_i18n.h"
 #include "canopus_runtime.h"
 #include "canopus_memory.h"
+#include "../../runtime/i18n/canopus_catalog.h"
+#include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 /* ---- fake transport ------------------------------------------------ */
@@ -68,6 +72,7 @@ TEST(device_page_shows_identity)
     char buf[256];
     reset_transport();
     canopus_manager_init(&m, fake_transport, 0);
+    m.locale = CANOPUS_LOCALE_ZH_CN;
     canopus_manager_set_identity(&m, "xiaomi-band-10-pro-3.101.030",
                                  "3.101.030", "CONBINE_LTALM078", 5);
     CHECK(canopus_manager_render_device(&m, buf, sizeof(buf)) == 0);
@@ -82,6 +87,7 @@ TEST(device_page_shows_safe_mode)
     struct canopus_manager_model_v1 m;
     char buf[256];
     canopus_manager_init(&m, fake_transport, 0);
+    m.locale = CANOPUS_LOCALE_ZH_CN;
     canopus_manager_set_identity(&m, "tgt", "v", "b", 1);
     m.safe_mode = 1;
     CHECK(canopus_manager_render_device(&m, buf, sizeof(buf)) == 0);
@@ -95,6 +101,7 @@ TEST(module_list_lists_state)
     struct canopus_manager_model_v1 m;
     char buf[512];
     canopus_manager_init(&m, fake_transport, 0);
+    m.locale = CANOPUS_LOCALE_ZH_CN;
     add_removable(&m, "mod.hello");
     add_resident(&m, "mod.bt");
     CHECK(canopus_manager_render_module_list(&m, buf, sizeof(buf)) == 0);
@@ -111,6 +118,7 @@ TEST(removable_detail_offers_disable_and_remove)
     struct canopus_manager_model_v1 m;
     char buf[512];
     canopus_manager_init(&m, fake_transport, 0);
+    m.locale = CANOPUS_LOCALE_ZH_CN;
     add_removable(&m, "mod.hello");
     CHECK(canopus_manager_goto(&m, CANOPUS_MANAGER_VIEW_MODULE_DETAIL, 0) == 0);
     CHECK(canopus_manager_render_module_detail(&m, buf, sizeof(buf)) == 0);
@@ -127,6 +135,7 @@ TEST(resident_detail_has_no_fake_unload)
     struct canopus_manager_model_v1 m;
     char buf[512];
     canopus_manager_init(&m, fake_transport, 0);
+    m.locale = CANOPUS_LOCALE_ZH_CN;
     add_resident(&m, "mod.bt");
     CHECK(canopus_manager_goto(&m, CANOPUS_MANAGER_VIEW_MODULE_DETAIL, 0) == 0);
     CHECK(canopus_manager_render_module_detail(&m, buf, sizeof(buf)) == 0);
@@ -148,6 +157,7 @@ TEST(disable_sends_command_for_both_classes)
     struct canopus_manager_model_v1 m;
     reset_transport();
     canopus_manager_init(&m, fake_transport, 0);
+    m.locale = CANOPUS_LOCALE_ZH_CN;
     add_removable(&m, "mod.hello");
     add_resident(&m, "mod.bt");
 
@@ -171,6 +181,7 @@ TEST(safe_mode_blocks_activation_ops)
     struct canopus_manager_model_v1 m;
     reset_transport();
     canopus_manager_init(&m, fake_transport, 0);
+    m.locale = CANOPUS_LOCALE_ZH_CN;
     add_removable(&m, "mod.hello");
     add_resident(&m, "mod.bt");
     m.safe_mode = 1;
@@ -192,6 +203,7 @@ TEST(request_ids_are_monotonic_and_never_zero)
     uint32_t i;
     reset_transport();
     canopus_manager_init(&m, fake_transport, 0);
+    m.locale = CANOPUS_LOCALE_ZH_CN;
     add_removable(&m, "mod.hello");
     /* each command gets a fresh, strictly increasing id starting at 1 */
     for (i = 0; i < 5; i++) {
@@ -208,6 +220,7 @@ TEST(remove_resident_returns_disallowed_until_reboot_semantics)
     struct canopus_manager_model_v1 m;
     reset_transport();
     canopus_manager_init(&m, fake_transport, 0);
+    m.locale = CANOPUS_LOCALE_ZH_CN;
     add_removable(&m, "mod.hello");
     add_resident(&m, "mod.bt");
 
@@ -225,6 +238,7 @@ TEST(rollback_needs_previous_slot)
     struct canopus_manager_model_v1 m;
     reset_transport();
     canopus_manager_init(&m, fake_transport, 0);
+    m.locale = CANOPUS_LOCALE_ZH_CN;
     add_removable(&m, "mod.hello");   /* has_previous = 1 */
     add_resident(&m, "mod.bt");       /* has_previous = 0 */
 
@@ -259,6 +273,7 @@ TEST(goto_rejects_bad_view_and_index)
 {
     struct canopus_manager_model_v1 m;
     canopus_manager_init(&m, fake_transport, 0);
+    m.locale = CANOPUS_LOCALE_ZH_CN;
     add_removable(&m, "mod.hello");
     CHECK(canopus_manager_goto(&m, 999, 0) == -1);
     CHECK(canopus_manager_goto(&m, CANOPUS_MANAGER_VIEW_MODULE_DETAIL, 5) == -1);
@@ -270,6 +285,7 @@ TEST(render_truncation_reports_error)
     struct canopus_manager_model_v1 m;
     char small[8];
     canopus_manager_init(&m, fake_transport, 0);
+    m.locale = CANOPUS_LOCALE_ZH_CN;
     add_removable(&m, "mod.hello");
     /* A 8-byte buffer cannot hold the module list: the API must report the
      * truncation (CANOPUS_TEXT_TRUNCATED) instead of claiming success. */
@@ -303,6 +319,144 @@ TEST(render_never_writes_outside_buffer)
     CHECK(storage[15] == '\0');
 }
 
+TEST(default_locale_falls_back_to_english)
+{
+    struct canopus_manager_model_v1 m;
+    char buf[512];
+    canopus_manager_init(&m, fake_transport, 0);
+    canopus_manager_set_identity(&m, "tgt", "1.0", "b1", 5);
+    m.safe_mode = 1;
+    CHECK(canopus_manager_render_device(&m, buf, sizeof(buf)) == 0);
+    CHECK(strstr(buf, "== Canopus Manager ==") != 0);
+    CHECK(strstr(buf, "Target   : tgt") != 0);
+    CHECK(strstr(buf, "** Safe Mode **") != 0);
+    add_removable(&m, "mod.hello");
+    CHECK(canopus_manager_goto(&m, CANOPUS_MANAGER_VIEW_MODULE_DETAIL, 0) == 0);
+    CHECK(canopus_manager_render_module_detail(&m, buf, sizeof(buf)) == 0);
+    CHECK(strstr(buf, "Class    : Removable") != 0);
+    CHECK(strstr(buf, "[Disable]") != 0);
+}
+
+TEST(zh_tw_and_ja_jp_locales_render_correctly)
+{
+    struct canopus_manager_model_v1 m;
+    char buf[512];
+    canopus_manager_init(&m, fake_transport, 0);
+    canopus_manager_set_identity(&m, "tgt", "1.0", "b1", 5);
+    m.safe_mode = 1;
+    add_removable(&m, "mod.hello");
+
+    m.locale = CANOPUS_LOCALE_ZH_TW;
+    CHECK(canopus_manager_render_device(&m, buf, sizeof(buf)) == 0);
+    CHECK(strstr(buf, "目標裝置 : tgt") != 0);
+    CHECK(strstr(buf, "** 安全模式 **") != 0);
+    CHECK(canopus_manager_goto(&m, CANOPUS_MANAGER_VIEW_MODULE_DETAIL, 0) == 0);
+    CHECK(canopus_manager_render_module_detail(&m, buf, sizeof(buf)) == 0);
+    CHECK(strstr(buf, "類別     : 可移除") != 0);
+    CHECK(strstr(buf, "[停用]") != 0);
+
+    m.locale = CANOPUS_LOCALE_JA_JP;
+    CHECK(canopus_manager_render_device(&m, buf, sizeof(buf)) == 0);
+    CHECK(strstr(buf, "== Canopus マネージャー ==") != 0);
+    CHECK(strstr(buf, "ターゲット: tgt") != 0);
+    CHECK(strstr(buf, "** セーフモード **") != 0);
+    CHECK(canopus_manager_render_module_detail(&m, buf, sizeof(buf)) == 0);
+    CHECK(strstr(buf, "種別     : 削除可能") != 0);
+    CHECK(strstr(buf, "[無効化]") != 0);
+}
+
+static FILE *g_pack_fp = 0;
+static int g_pack_open_ok = 0;
+
+static int host_pack_open(void *cookie, const char *path, uint32_t flags)
+{
+    (void)cookie;
+    (void)flags;
+    if (strcmp(path, CANOPUS_I18N_PACK_PATH) != 0) {
+        return -1;
+    }
+    g_pack_fp = fopen("../../watchfaces/canopus-installer/canopus_i18n.bin", "rb");
+    if (g_pack_fp == 0) {
+        g_pack_fp = fopen("watchfaces/canopus-installer/canopus_i18n.bin", "rb");
+    }
+    if (g_pack_fp != 0) {
+        g_pack_open_ok++;
+        return 1;
+    }
+    return -1;
+}
+
+static int host_pack_read(void *cookie, int fd, void *buf, uint32_t size)
+{
+    (void)cookie;
+    if (fd != 1 || g_pack_fp == 0) {
+        return -1;
+    }
+    return (int)fread(buf, 1u, size, g_pack_fp);
+}
+
+static int host_pack_close(void *cookie, int fd)
+{
+    (void)cookie;
+    if (fd == 1 && g_pack_fp != 0) {
+        fclose(g_pack_fp);
+        g_pack_fp = 0;
+    }
+    return 0;
+}
+
+static int g_pool_live;
+static uint32_t g_pool_size;
+static void *pack_alloc(void *cookie, uint32_t size)
+{
+    (void)cookie;
+    if (g_pool_live) return NULL;
+    g_pool_live++;
+    g_pool_size = size;
+    return malloc(size);
+}
+
+static void pack_release(void *cookie, void *p)
+{
+    (void)cookie;
+    g_pool_live--;
+    free(p);
+}
+
+TEST(demand_loaded_i18n_pack_works_for_all_locales)
+{
+    const struct canopus_catalog_io io = {
+        NULL, host_pack_open, host_pack_read, NULL, host_pack_close, pack_alloc, pack_release
+    };
+    g_pack_open_ok = 0;
+    CHECK_EQ(canopus_i18n_load(CANOPUS_LOCALE_EN_US, &io), 0);
+    CHECK_EQ(canopus_i18n_load(CANOPUS_LOCALE_EN_US, &io), 0);
+    CHECK_EQ(g_pool_live, 1);
+    uint32_t english_size = g_pool_size;
+    CHECK(g_pack_open_ok == 1);
+    CHECK(strcmp(canopus_tr(CANOPUS_LOCALE_EN_US, CANOPUS_STR_ACT_DEVICE_INFO), "Device Info") == 0);
+    CHECK(strcmp(canopus_tr(CANOPUS_LOCALE_EN_US, CANOPUS_STR_TITLE_DEVICE_INFO), "Device Info") == 0);
+
+    CHECK_EQ(canopus_i18n_load(CANOPUS_LOCALE_ZH_CN, &io), 0);
+    CHECK(g_pack_open_ok == 2);
+    CHECK(strcmp(canopus_tr(CANOPUS_LOCALE_ZH_CN, CANOPUS_STR_ACT_DEVICE_INFO), "设备信息") == 0);
+    CHECK(strcmp(canopus_tr(CANOPUS_LOCALE_ZH_CN, CANOPUS_STR_TITLE_DEVICE_INFO), "设备信息") == 0);
+
+    CHECK_EQ(canopus_i18n_load(CANOPUS_LOCALE_ZH_TW, &io), 0);
+    CHECK(g_pack_open_ok == 3);
+    CHECK(strcmp(canopus_tr(CANOPUS_LOCALE_ZH_TW, CANOPUS_STR_ACT_DEVICE_INFO), "裝置資訊") == 0);
+    CHECK(strcmp(canopus_tr(CANOPUS_LOCALE_ZH_TW, CANOPUS_STR_TITLE_DEVICE_INFO), "裝置資訊") == 0);
+
+    CHECK_EQ(canopus_i18n_load(CANOPUS_LOCALE_JA_JP, &io), 0);
+    CHECK(g_pack_open_ok == 4);
+    CHECK(g_pool_size != english_size);
+    CHECK_EQ(g_pool_live, 1);
+    CHECK(strcmp(canopus_tr(CANOPUS_LOCALE_JA_JP, CANOPUS_STR_ACT_DEVICE_INFO), "デバイス情報") == 0);
+    CHECK(strcmp(canopus_tr(CANOPUS_LOCALE_JA_JP, CANOPUS_STR_TITLE_DEVICE_INFO), "デバイス情報") == 0);
+    canopus_i18n_release(&io);
+    CHECK_EQ(g_pool_live, 0);
+}
+
 static const struct test_registry manager_tests[] = {
     { "device_page_shows_identity", device_page_shows_identity_wrapper },
     { "device_page_shows_safe_mode", device_page_shows_safe_mode_wrapper },
@@ -319,6 +473,9 @@ static const struct test_registry manager_tests[] = {
     { "goto_rejects_bad_view_and_index", goto_rejects_bad_view_and_index_wrapper },
     { "render_truncation_reports_error", render_truncation_reports_error_wrapper },
     { "render_never_writes_outside_buffer", render_never_writes_outside_buffer_wrapper },
+    { "default_locale_falls_back_to_english", default_locale_falls_back_to_english_wrapper },
+    { "zh_tw_and_ja_jp_locales_render_correctly", zh_tw_and_ja_jp_locales_render_correctly_wrapper },
+    { "demand_loaded_i18n_pack_works_for_all_locales", demand_loaded_i18n_pack_works_for_all_locales_wrapper },
 };
 #define MANAGER_TESTS_LEN (sizeof(manager_tests) / sizeof(manager_tests[0]))
 

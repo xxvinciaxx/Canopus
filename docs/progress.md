@@ -293,6 +293,24 @@ Toast API 已按用户要求移除，原节点编号 11 与能力位 16 停用�
 
 2026-09-16：Band 11 框架 prod 合并为一个目录/入口，同时携带 139/155 的四件 native 资源，根层共1个Lua+9个bin。两个版本的真实Lua C帧选择、错误build/重复身份拒绝、ARM启动及通知回归通过。Bluetooth Audio、Lyra Player 增加155 feature/profile，原生页面销毁槽位与Lyra屏幕布局/释放事件分支覆盖155；两模块prod同目录支持139/155，真实155签名产物过verifier、安装通知和ARM模块加载测试。RF/音频/真实显示仍DEVICE-PENDING。
 
+## 2026-12-19 Band 11 `4.100.230` 适配
+
+- 新增 `xiaomi-band-11-4.100.230`（q66cn，OTA 容器 `miwear.watch.q66ys_v4.100.230_full_8935222e.bin`，AP SHA `44388c5a…5f7c`，build `user-4.100.230-cn-202612072300`）：从已审核的 `.179` pack 移植，26,835 个互斥完整函数体锚点，302/305 函数与 24/25 全局命中；反编译对比 264 IDENTICAL / 36 SIMILAR / 2 DIFFERENT（两个 DIFFERENT 全文审阅后接受）。全部记录保持 `restricted / PENDING / not_probed`（270 STATIC_RECOVERED、48 ACCEPTED-CANDIDATE、16 MANUAL-STATIC_RECOVERED、1 MANUAL-CANDIDATE、insmod FORBIDDEN）。
+- 关键 ABI 结论：`miwear_transport_l2_rx`（`0xc98e961`）是五参 payload 形态（伪码与 `.179` 逐 token 相同），`.188` 的六参 packet-owner 形态（`RX_PACKET_DATA_OFFSET 0x11`）不适用于本镜像；88 字节 owner timer、Umem heap start `0x3c356b40`、身份串 `0xca0cb76/0xca0cbee` 均独立验证。L2 后端地址见 `evidence/l2-sram-probe.json`，布局审核见 `EVID-UI-4230-LAYOUT-INPUT-001`。
+- Host 验证：`canopus target generate --all --check`（12 targets）与全量 `./scripts/ci.sh`（`gate_0`–`gate_8`）通过；`.230` Supervisor 构建 verifier PASS（122,412 B / resident 183,834 / 0 undefined），生产安装器 staging 完成。
+- Mirage（q66，`.230`）：原始 OTA 中的 `vela_ap.bin`、模拟器加载的 AP 与 `target.toml` 的 SHA-256 一致。独立实例通过 AstroBox 安装并切换普通 Lua 表盘，212×520 渲染和连续两次点击回调正常。冷启动后唤醒仍显示该表盘，首次点击响应正常。
+- **Canopus 端到端已在 Mirage 闭环**。首跑失败于安装器第 6/11 项 `firmware instruction fingerprint mismatch`：根因是 `.230` pack 的 `fingerprint_words` 后 6 项直接复制了 `.188` 的地址——设备 VA 空间满足 file_off = VA − 0x0c0c0000，这些 VA 在 `.230` 镜像里是无关字节。按 `.179` 角色集做 word+context 唯一匹配修正：pair `0xc91dea0/0xc91dea4`、quad `0xc92fb78..88`，与 pack symbol（`mm_memalign 0xc3507e8`、`register_driver 0xc9148c4`、`app_install 0xc6aac98` 的 prologue 词逐个一致）交叉验证，11/11 词在 `.230` 原始 AP 镜像中核实；未弱化任何校验。修正后完整 phone-flow 冒烟通过：安装器加载 Supervisor（`result=0 exec_ok=true`）、加密 CPC2 安装 `hello_portable`（`installed err=0 count=1`，inbox 含 `.cmi/.ko`，`slot0=state:3`）。仅 emulator 证据，真机验证 pending，不提升任何能力状态。
+- **system-back 移植**（EVID-UI-4230-SYSTEM-BACK-001，static）：`.230` 的 system-back 处理器在 raw VA `0xc5db4a8`（i64 0xc69b4a8，区间 sha256 `8505f664…f6b7e6`，word 相似度 0.89 vs `.179` 0xc5d9fa8）；descriptor+0x68 回调契约与完成相位 `LDRH [R4,#0xC]; CMP #0x48` 逐字节与 `.179/.155` 相同。`module_page_back_completed_phase()` 加入 `.230`（`manager/target/canopus_manager_target.c`），`test_module_page_back.py` 矩阵覆盖 `.230`（14 项 Unicorn host 测试通过），band11 execute-recovery Lua 测试扩展到 `.230` build。全量 `scripts/ci.sh` 通过。仍无设备证据，不提升状态。
+
+## 2026-12-20 Band 11 `4.100.211` 适配
+
+- 新增 `xiaomi-band-11-4.100.211`（q66，OTA 容器 `miwear.watch.q66nfc_v4.100.211_full_ccb3eabf.bin`，AP SHA `88b17bc5…126b`，build `user-4.100.211-cn-202611301900`）：从已审核的 `.188` pack 移植，26,629 个互斥完整函数体锚点，302/305 函数与 25/25 全局命中；反编译对比 231 IDENTICAL / 61 SIMILAR / 10 DIFFERENT，另对 302 个匹配做了指令级比较（289 个逐条一致，其余 13 个只差字面量池、对齐、寄存器分配或存储顺序，逐个审阅）。全部记录保持 `restricted / PENDING / not_probed`，证据见 `EVID-PORT-4211-001`。
+- 自动匹配被人工纠正两处：`app_flash_erase`（ROM thunk 按跳转目标 `0x27A40D` 配对为 `0xc721380`，匹配器的伪码候选跳到另一个 ROM 目标）与 `font_reload_glyph_pending_release`（按类表邻居指针配对为 `0xc38f98c`）。`font_reload_metrics_destroy` 是众多相同空函数之一，保持 CANDIDATE，不导出。
+- 关键 ABI 结论：`miwear_transport_l2_rx`（`0xc99f4cd`）与 `.188` 逐指令一致，沿用六参 packet-owner 形态；系统返回处理函数在 `0xc69fa64`（890 字节，回调偏移 `0x68`，完成相位 `0x48` 与 `.188` 相同）；`lv_timer_del` 的删除标志写入经返回值寻址，静态证明链表移除函数返回其第一个参数，与 `.188` 写同一字段。
+- 安装器的 11 个固件指令校验字不照抄 `.188` 地址，逐项经所在函数换算后在 `.211` 原始镜像读出核对。
+- Host 验证：`canopus target generate --all --check`（13 targets）与全量 `./scripts/ci.sh`（`gate_0`–`gate_8`）通过；`.211` Supervisor 构建 verifier PASS（183,818 B resident / 0 undefined）；14 项 module-page-back 模拟测试覆盖 `.211`。
+- **未验证**：没有 Mirage 运行，没有真机。上述均为静态与主机证据。
+
 ## 2026-11-30 Band 10 `3.1.33` 与 Band 11 `4.100.188` 适配
 
 - 新增 `xiaomi-band-10-3.1.33`（o66，SHA `f8d5e314…9df7`）：从 `xiaomi-band-10-3.1.28` 移植并对照 `3.1.33` 固件核对（`EVID-O66-3133-PORT-001`、`EVID-O66-3133-RUNTIME-001`），生成 C/Rust target 绑定；全部记录保持 `restricted / PENDING / not_probed`。
@@ -300,4 +318,61 @@ Toast API 已按用户要求移除，原节点编号 11 与能力位 16 停用�
 - 新增 `xiaomi-band-11-4.100.188`（q66cn，SHA `d8c517e3…e325`）：新增 target、符号、生成 C/Rust 绑定与 staged loader profile；全部记录保持 `restricted / PENDING / not_probed`。
 - 验证：`canopus target generate --all --check`（11 targets）与全量 `./scripts/ci.sh`（`gate_0`–`gate_8`）通过；Mirage 模拟器上完成 `3.1.33` 与 `4.100.188` 安装器加载及第三方模块安装（仅 host / emulator 证据，真机验证仍 pending）。
 
+## 2026-12-03 n67 安装器 Run 重启修复与 v8 安装流程
 
+- 设备日志 `device-n67-20261203-021235-19330_log.tar.gz` 两次记录相同 BusFault：PC `0x0c240760`、BFAR `0x8`，调用来自 `reset_order_info(0)`。精确 3.1.190 固件回放与实际 ARM Manager 注册路径均复现此故障。
+- n67 使用原生应用列表维护路径时不再追加旧的无参数 UI 重排调用；图标对象检查使用 n67 的 `item+16`，`item+12` 保留为图标资源指针。n67 排序记录按原厂 128 字节包名 + 1 字节标志维护，o66 保持原有 app id 记录和 `item+12` 对象布局。
+- n67/o66 安装器共用 `common/flow.lua`，嵌入 Band11 的 UI timer/coroutine 进度运行器：恢复已启用模块、注册管理器、注册模块应用、发布应用列表入口。完成后显示从应用列表打开管理器的提示，不自动切页；保留 Run / Clear Env。
+- n67 按 o66 使用纵向列布局与 28px 间距，保留各自宽度和按钮字号。清理需要二次确认，页面销毁取消待执行任务。
+- 已通过 n67 精确固件崩溃回归、o66 启动器/精确 .28 页面生命周期回归、Lua 成功/失败/取消/清理/双固件选择与 loader 配置检查，共 16 项 Python 测试（Lua 子场景 10 项）；n67 .190、o66 .28/.33 Supervisor 构建与 verifier 均通过。以上为 host/emulator 证据，尚不替代本次修复的真机复测，不提升符号或设备批准状态。
+- Mirage 现有实例 `band9pro-190-test` 与 `canopus-contrib-band10-33` 已写入完整 resource.bin 与解包资源并逐字节回读校验。冷启动后唤醒屏幕，重新点击 Run，确认新进度页与完成页；同时读回 Run 写入的 Supervisor 并与最终包逐字节比较，n67 为 130448 字节、SHA `b52fd55c…97b8f`，o66 .33 为 130288 字节、SHA `1eadcfa6…6f67`。旧休眠缓存截图不作为运行证据。截图为 NeoMusic_For_Band 下 `.local/mirage/screenshots/{n67,o66}-final-{ready,progress,completed}.png`；包清单和读回验证分别保存在 `build/installer-flow-20261203/final-packages.json`、`simulator-run-verification.json`。
+
+
+## 2026-12-03 n67 内存、原生列表与 NeoMusic 跟进
+
+- 后续日志 `device-n67-20261203-030119-19330_log.tar.gz` 报告入口缺失、Run 无法重新打开管理器和熄屏后无显示。精确启动代码确认旧 `0x20080000` cave 落在固件初始化 RAM `0x200765c0..0x2008124c` 中；旧 stage0/result/stage1 会覆盖该区。已删除 n67 cave profile，改用现有 Lua-owned stage1/stage2。n67 heap start/end 偏移为 `0x14/0x18`、mallinfo 六字、UMem 上界 `0x3e000000`；默认 o66 ABI 不变。见 `EVID-STATIC-9190-BOOT-MEMORY-001`。尚未锁定真机显示失效的具体被覆盖表项，不能把模拟器结果当作真机修复结论。
+- 安装完成后的 Run 发送 OPEN_MANAGER；n67 发布入口也不再调用 `reset_order_info(0)`。NeoMusic n67 图标按 LVGL v8 四字节 CF5 header 写入；其他 target 保留原格式。此前 Mirage 管理器与 NeoMusic 各三次自动熄屏/触摸唤醒检查通过，报告位于 NeoMusic_For_Band 的 `build/n67-030119-fix/`。n67 没有物理 Home 键，唤醒使用触摸。
+- 原生模块列表 body 曾硬编码 `212×452`、顶部 68，而 NeoMusic 在行布局完成后再把 n67 body 改为 `336×414`。现由宿主按 family 的屏幕尺寸和顶部 66 在创建时布局，移除模块侧的事后尺寸修补。新增真实 ARM v8 backend 回归，检查首次 body/row 几何。
+- n67 缺少 `lv_obj_get_scroll_y`，已有的 o66 同页行起点补偿和分路由滚动保存/恢复因此未参与编译。补充精确 `0x0c23bd02` 函数及 `EVID-STATIC-9190-SCROLL-Y-001`，重新生成 C/Rust 绑定。实际固件 getter 的空值、正/负滚动返回 ABI 与 n67/o66 .33 同页刷新、切页返回回归通过。
+- NeoMusic 歌词背景复用了稳定图像描述符，离屏页面在 detach 后仍可能被固件绘制并留下旧纹理缓存。恢复绑定背景时同时清理 incoming 图像缓存；真实模块页面 pause/resume、异页换图、后台生成、歌词恢复回归先失败后通过（ASan/UBSan）。v8 的图像转换仍由原有 prepare/free 清理转换描述符。
+- 本次 n67 Supervisor 130628 B / resident 180342 B，SHA `6c40303b…833b0`；o66 .33 130380 B / resident 180142 B，SHA `208065ec…34b4f`，均 verifier PASS、0 undefined。Canopus host suite、generated_stability 20 项、列表 ARM 回归及精确 o66 .28 页面生命周期/Lua 流程通过。NeoMusic 六个 exact target 的版本 65 均构建、verifier 和 package verify 通过；每设备包保留同设备多固件 target。
+- 符号仍为 restricted / PENDING / not_probed；以上是 host/emulator 证据，未提升 device verified / production approved。
+
+- Mirage 实图补验：现有 n67 `band9pro-190-test` 的 NeoMusic「联系我们」首次进入、返回后再次进入均完整对齐。截图 `n67-native-list-first-enter-fixed.png`、`n67-native-list-reenter-fixed.png` 位于 NeoMusic_For_Band `.local/mirage/screenshots/`。
+- 歌词背景在已有授权的 `band11-188-neomusic` 上复测：导入 pending.zip 全部 21 首/63 个资产，逐一回读，并以真实 Rust catalog decoder 校验 NML3 索引。流程「歌曲 1 歌词 → 播放器切至歌曲 2 → 歌词」直接呈现歌曲 2 的背景；与再次进入该歌曲歌词页的背景区域逐像素相同。报告 `build/n67-list-lyrics-fix/band11/lyrics-background-test.json` 为 PASS。只验证页面切歌与背景更新，不将未配对耳机情况下的界面切歌计作音频播放验证。
+
+- n67 底部动作实测：临时无音频、无授权逻辑的 `list_probe` 仅调用宿主语义列表接口。长列表首次进入、二级页首次进入均对齐；父页底部连续点击三次计数 0→3，子页底部再点击一次至 4，点击前后可见行区域逐像素相同；返回父页恢复原滚动位置且可见行逐像素相同。报告 `build/n67-list-lyrics-fix/n67-scroll-actions.json` 为 PASS；截图 `n67-probe-*.png`。夹具源码与包仅存 ignored build 目录，测试后从模拟器移除，未添加到产品或分发包。
+
+### 2026-12-03：n67 返回标识与安装器清理补验
+
+- v8 宿主在模块语义页中按 `NAVIGATION_HEADER.show_back` 选用 n67 原厂标题组件的模式 0/1；真实返回图标及标题点击均按当前语义事件绑定派发，隐藏的旧标题不能触发旧事件，标题对象在两种模式之间复用。ARM 回归覆盖模式切换、旧事件隔离及列表几何/滚动。
+- 安装器清理命令统一为 `rm -r /data/canopus`，保留 Run / Clear Env 的英文按钮及两次确认。原 n67 Mirage 实际确认后显示「环境已清理」，关闭模拟器后离线确认 `/canopus` 目录确已删除；随后恢复最终宿主与 NeoMusic 65 并逐字节回读模块和 receipt。
+- 原生模块列表和详情页已观察到系统返回图标。此条仅记录 host/emulator 验证，不提升能力状态；本轮不合并远端。
+
+
+## 2026-12-03 · n67 修复与上游界面对齐
+
+- 隔离整合基线 `66b957bb`，保留 Lua-owned n67 加载器及其堆 ABI、模块启动器发布、原生返回标题、列表宽度与滚动恢复；不提升能力状态。
+- 安装器使用上游共用 `installer_ui.lua` 与进度运行器，n67/o66 保留各自的精确加载链，清理命令统一为 `rm -r`。旧 `common/flow.lua` 与 n67 重复模板已撤除。
+- n67 固件无 NSH `getprop`，继续由精确 profile 与指令指纹核验目标。
+- owned loader 家族沿用现有可重定位 ELF 元数据裁剪；Pro 使用 `-Oz` 保持原驻留预算。n67 宿主 106652 B / 177078 resident；Pro .043 为 117280 B / 166404 resident。
+- 完整 CI gate_0..gate_8 通过；77 项 Python 回归通过（20 项因缺少相应固件/显式设备探针条件跳过），n67 三项真实 ARM loader/launcher 回归通过。
+- 2026-12-04：原 n67 `band9pro-190-test` 已部署整合宿主，安装器、Manager、正常授权 NeoMusic 65 与全部 21 首缓存歌曲实际运行。19 文件逐字节读回一致；真实 A2DP 6926 包/18023 SBC 帧可解码，马达 RTP 增加 225280 个有效样本、暂停停止增长，切回蓝牙后熄屏继续实播且可触摸唤醒。原生标题四级连续返回及完整长许可证滚动通过。
+- 截图统一右偏来自 Mirage n67 面板缺少 `panel_x_offset=12`（原厂 CASET 12..347），只修正仿真板级映射；应用横向补偿已撤销。真实设备用户确认无偏移。
+- 证据位于 NeoMusic_For_Band `build/n67-current-fix/` 的部署、音频、UI、熄屏/唤醒报告和实图。本节仅 host/emulator 证据，不提升 device verified / production approved；真实机械、射频与稳定性仍由实机验收。
+
+
+### 2026-12-04：n67 / o66 Manager 模态层级与上游整合
+
+在隔离工作树 `build/upstream-n67-fixes` 上以 upstream `3403dd2d` 为基线保留原 n67、Band10 3.1.28/3.1.33 和 Band11 4.100.188 修复。
+
+v8 Manager 复用确认遮罩前，以真实 `lv_obj_move_to_index(overlay, -1)` 调整兄弟节点顺序，阻止模态期间底层操作行分发事件。首次弹窗之后新建“立即激活/禁用”等行不再覆盖旧遮罩。调用仅用于已有模块 UI 能力的 n67/o66 后端，未扩大其它 target 的行为。
+
+本次真实模拟器测试暴露了历史移植的 `lv_obj_move_to_index` 错误入口；纠正为 n67 `.190` `0x0c240ed0`、o66 `.28` `0x0c2bced4`、o66 `.33` `0x0c26cf34`。分别新增静态 evidence 并重新生成 C veneer 与 Rust 绑定；**保持 restricted / STATIC_RECOVERED / PENDING**。`test_v8_modal_firmware.py` 使用三份精确哈希固件执行真实重排指令，模型仅接管 CHILD_CHANGED 与重绘通知，覆盖负索引、前移、后移、越界及兄弟节点完整性。`test_v8_module_list.py` 覆盖新增行后重复弹窗的层级。
+
+10 Pro/Band11 的 v9 原生 message box 使用不同生命周期；新增宿主回归确认普通行重建后重新创建弹窗，未发现相同的复用层级问题。模拟器与 host 测试不提升真机能力状态。
+
+
+### 2026-12-05 · Manager 独立分类与模块原生根入口
+
+v8 Manager 自身安装即注册原生应用分类，消除空模块时入页动画被 QuickApp 分支跳过的问题；新增 `.28` 三项精确符号保持 restricted / STATIC_RECOVERED / PENDING / not_probed。精确固件指令、三台既有 Mirage 的逐帧动画和87项 Python/ARM gate 验证通过（19项条件跳过）。Band11 Manager 使用模块已注册根页，`.188` 采用已静态恢复的 `0x48` 返回完成阶段；生命周期回归和 `.179/.188` 模拟器导航通过。详细进度见 `refactor-plan.md` 2026-12-05节；不提升 device verified / production approved。

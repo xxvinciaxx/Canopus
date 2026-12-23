@@ -21,6 +21,7 @@
 #include "canopus_protocol.h"
 #include "canopus_services.h"
 #include "canopus_installer_bundle.h"
+#include "../../runtime/i18n/canopus_catalog.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -359,6 +360,11 @@ struct canopus_supervisor_v1 {
     /* platform hooks (see canopus_supervisor_platform.h) */
     const struct canopus_sup_platform_v1 *platform;
     void *platform_cookie;
+    /* Locale detection is independent of UI catalog allocation. */
+    uint32_t locale;
+    uint32_t synced_locale;
+    struct canopus_catalog_io catalog_io;
+    struct canopus_catalog catalogs[CANOPUS_SUP_MODULE_SLOTS];
 };
 
 uint32_t canopus_supervisor_upload(struct canopus_supervisor_v1 *sup,
@@ -367,6 +373,9 @@ uint32_t canopus_supervisor_upload(struct canopus_supervisor_v1 *sup,
 
 #define CANOPUS_SUP_GENERATIONS 3u
 uint32_t canopus_supervisor_resource_dir(char *out, const char *id, uint32_t gen);
+const char *canopus_supervisor_resolve_bundled_path(
+    const struct canopus_supervisor_v1 *sup, uint32_t slot,
+    const char *path, char *buffer, uint32_t capacity);
 int canopus_supervisor_clear_resources(struct canopus_supervisor_v1 *sup,
                                       const char *id, uint32_t gen);
 int canopus_supervisor_publish_resources(struct canopus_supervisor_v1 *sup,
@@ -435,6 +444,7 @@ int32_t canopus_supervisor_handle_l2_packet(struct canopus_supervisor_v1 *sup,
 /* The module glue owns the singleton; the platform's read/write handlers use
  * it to render status / dispatch commands. */
 struct canopus_supervisor_v1 *canopus_supervisor_get(void);
+uint32_t canopus_supervisor_refresh_locale(struct canopus_supervisor_v1 *sup);
 
 /* Activate enabled slots after metadata was restored by the supervisor's own
  * constructor. This must run from a regular miwear UI callback (Manager or
@@ -499,6 +509,9 @@ void canopus_supervisor_connect_release(uint32_t slot);
  * has no entry or no loaded module. */
 int canopus_supervisor_ui_entry(struct canopus_supervisor_v1 *sup, uint32_t slot,
                                 struct canopus_ui_entry_v1 *out);
+/* Resolve only the selected detail row. Returns -1 if the entry is absent. */
+int canopus_supervisor_ui_label(struct canopus_supervisor_v1 *sup, uint32_t slot,
+                                uint32_t locale, char out[CANOPUS_UI_ENTRY_LABEL_MAX]);
 /* The QuickApp Feature descriptions modules published (ADR-CAN-014):
  * CANOPUS_QUICKAPP_FEATURES entries, NULL where free. The platform's routed
  * dispatch reads them on each starting QuickApp's JS task while the module

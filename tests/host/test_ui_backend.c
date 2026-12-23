@@ -180,11 +180,13 @@ static void set_source(void *object, const void *source)
     image->source_width = image_width; image->source_height = image_height;
 }
 #ifndef CANOPUS_TEST_NO_IMAGE_FIT
+static char last_info_source[128];
 static int image_info(const void *source, void *out)
 {
     uint32_t header[3] = {0};
     uint16_t width = (uint16_t)image_width, height = (uint16_t)image_height;
     assert(source != NULL); calls.info++;
+    snprintf(last_info_source, sizeof(last_info_source), "%s", (const char *)source);
     if (image_decode_failure) return 0;
     memcpy((unsigned char *)header + 4, &width, sizeof(width));
     memcpy((unsigned char *)header + 6, &height, sizeof(height));
@@ -372,7 +374,8 @@ static void *add_content(void *object, const void *icon, const char *primary,
        exact. */
     row_label(object, 0x3c, 1);
     row_label(object, 0x40, secondary != NULL && secondary[0] != 0);
-    memcpy((unsigned char *)object + 0x54, &object, sizeof(object));
+    if (trailing == 3u) row_label(object, 0x54, 1); /* Forward indicator. */
+    else memcpy((unsigned char *)object + 0x54, &object, sizeof(object));
     return object;
 }
 static void update_row(void *object, const void *icon, const char *primary,
@@ -605,6 +608,9 @@ static void test_row_content_hits(void)
     slot = (unsigned)(host_node(&view, 2) - view.nodes);
     node = &view.nodes[slot];
     assert(node->hit_extra[0] != NULL && node->hit_extra[1] == NULL);
+    /* A Band 11 tap clicks the arrow and the row. Only the row subscribes,
+       even when a later update adds a second line of text. */
+    assert(row_label(node->object, 0x54, 0) != NULL && node->hit_extra[2] == NULL);
     clear_counts();
     emit_row_target(slot, HOST_EVENT_CLICKED, &node->hit_extra[0]);
     assert(event_calls == 1 && last_key == 2 && last_event == 301);
@@ -622,7 +628,7 @@ static void test_row_content_hits(void)
        detail text; the update adopts it as a hit target. */
     assert(row_page("Title", "Details", 301) == 0);
     node = &view.nodes[slot];
-    assert(node->hit_extra[1] != NULL);
+    assert(node->hit_extra[1] != NULL && node->hit_extra[2] == NULL);
     emit_row_target(slot, HOST_EVENT_CLICKED, &node->hit_extra[1]);
     assert(event_calls == 2 && last_key == 2 && last_event == 301);
 }
@@ -760,6 +766,15 @@ static void test_dialog_binding(void)
 #endif
     view.dialog.buttons[0].callback(NULL);
     assert(event_calls == 1 && last_key == 10 && last_event == 303);
+    /* Pro/Band11 dismiss the native box before rebuilding base-page rows.
+     * The next confirmation must create a new box above those newer rows. */
+    assert(dialog_page("Enable module?", 401) == 0);
+    box = view.dialog.native_box;
+    struct canopus_ui_tree_v1 *tree = begin();
+    row(tree, 20, "Activate now", 401); row(tree, 21, "Disable", 402);
+    assert(finish(tree) == 0 && !view.dialog.active && ((struct widget *)box)->deleted);
+    clear_counts(); assert(dialog_page("Activate now?", 403) == 0);
+    assert(view.dialog.native_box != box && calls.create == 1 && calls.dialog == 1);
 }
 static void test_dialog_allocation_failure_preserves_state(void)
 {
@@ -2270,6 +2285,29 @@ static void test_image_fit_preflight(void)
     assert(mutations() == 0 && !viewport->deleted && !image->deleted);
     assert(context.committed.generation == generation);
 }
+static const char *resolve_test_image(struct canopus_ui_host_view *v,
+                                      const char *source, char *buffer, uint32_t capacity)
+{
+    (void)v;
+    if (strcmp(source, "/data/canopus/m.corona/banner.bin") == 0) {
+        snprintf(buffer, capacity, "/data/canopus/r0.corona/banner.bin");
+        return buffer;
+    }
+    return source;
+}
+static void test_image_resolve_hook(void)
+{
+    static const struct canopus_ui_host_hooks hooks = { .resolve_image = resolve_test_image };
+    struct widget *image;
+    reset();
+    view.hooks = &hooks;
+    last_info_source[0] = '\0';
+    assert(image_fit_page(CANOPUS_UI_IMAGE_FIT_CONTAIN, 100, 80, "/data/canopus/m.corona/banner.bin", 1) == 0);
+    assert(strcmp(last_info_source, "/data/canopus/r0.corona/banner.bin") == 0);
+    image = host_node(&view, 10)->secondary;
+    assert(image != NULL && strcmp(image->source, "/data/canopus/r0.corona/banner.bin") == 0);
+    reset();
+}
 #endif
 static void test_advertised_capabilities(void)
 {
@@ -2298,6 +2336,7 @@ int main(int argc, char **argv)
 #ifndef CANOPUS_TEST_NO_IMAGE_FIT
     test_image_fit_across_native_dialog();
     test_image_fit_preflight(); test_image_fit_quantization(); test_image_fit_rebuild_and_lifetime();
+    test_image_resolve_hook();
 #endif
     test_identical_and_binding(baseline);
     if (baseline) return 0;

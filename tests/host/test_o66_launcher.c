@@ -16,6 +16,14 @@ static void *alloc(void *cookie, uint32_t size)
 static const struct canopus_sup_platform_v1 platform = {.heap_alloc = alloc};
 
 struct canopus_supervisor_v1 *canopus_supervisor_get(void) { return &supervisor; }
+const char *canopus_supervisor_resolve_bundled_path(
+    const struct canopus_supervisor_v1 *sup, uint32_t slot,
+    const char *path, char *buffer, uint32_t capacity)
+{
+    (void)sup; (void)slot; (void)buffer; (void)capacity;
+    return path;
+}
+
 const struct canopus_context_v1 *canopus_supervisor_context(
     struct canopus_supervisor_v1 *sup, uint32_t slot)
 {
@@ -42,6 +50,13 @@ int canopus_supervisor_ui_entry(struct canopus_supervisor_v1 *sup, uint32_t slot
     if (sup != &supervisor || slot != 3u) return -1;
     *out = (struct canopus_ui_entry_v1){.struct_size = sizeof(*out), .on_open = open_page};
     return 0;
+}
+int canopus_supervisor_ui_label(struct canopus_supervisor_v1 *sup, uint32_t slot,
+                                uint32_t locale, char out[CANOPUS_UI_ENTRY_LABEL_MAX])
+{
+    (void)locale;
+    out[0] = '\0';
+    return sup == &supervisor && slot == 3u ? 0 : -1;
 }
 int32_t canopus_supervisor_ui_post(const struct canopus_context_v1 *ctx,
                                   canopus_ui_task_fn callback, void *user_data)
@@ -79,6 +94,7 @@ uint32_t fixture_address(uint32_t which)
         FW_LAUNCHER_APP_INSTANCE, FW_LAUNCHER_ITEM_LIST, FW_LAUNCHER_ORDER_LIST,
         FW_LV_PAGE_TITLE_CREATE, FW_LV_OBJECT_CLEAR_FLAG, FW_LV_OBJECT_SCROLL_TO_Y,
         FW_LAUNCHER_ORDER_ALLOC,
+        FW_ACTIVITY_DISPATCH_SLOT, FW_ACTIVITY_DISPATCH_TABLE, FW_APP_IS_QUICKAPP,
     };
     return addresses[which];
 }

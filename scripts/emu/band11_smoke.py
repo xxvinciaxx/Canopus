@@ -10,20 +10,24 @@ missing):
   * Facetory's package_lua_watchface example built from a revision that includes
     the upstream Lua layout fix (commit d8e1741; FACETORY_PACKAGER=<binary>),
   * the AstroBox bridge (MAB_SMOKE).
-Usage: band11_smoke.py [155|179] [--services | --module PROJECT_DIR [--activate]]
+Usage: band11_smoke.py [155|179|230] [--region tc|cn] [--services | --module PROJECT_DIR [--activate]]
 """
+import hashlib
 import argparse, os, re, subprocess, sys, tempfile, time, tomllib, zlib, struct, shutil
 from pathlib import Path
 
-from emu_config import BRIDGE, MIRAGECTL, PACKAGER, run_capture
+from emu_config import BRIDGE, LIBRARY, MIRAGECTL, PACKAGER, run_capture
+from ui_pages import png_rows
 
 ROOT = Path(__file__).resolve().parents[2]
 FIRMWARE = {"155": "miwear.watch.q66tc_v4.100.155_full_f1c824fe",
-            "179": "miwear.watch.q66tc_v4.100.179_full_a93678a9"}
+            "179": "miwear.watch.q66tc_v4.100.179_full_a93678a9",
+            "230": "miwear.watch.q66ys_v4.100.230_full_8935222e"}
+CN_FIRMWARE = {"179": "miwear.watch.q66cn_v4.100.179_full_a93678a9"}
 DEVICE = os.environ.get("CANOPUS_SMOKE_DEVICE", f"canopus-native-b11-{os.getpid()}")
 W, H = 212, 520
 PAIR_CONFIRM = (106, 478)   # check mark on the pairing dialog
-RUN_BUTTON = (106, 383)     # installer page: title, status, then Run / Clear Env
+RUN_BUTTON = (106, 237)     # install action row below the status card
 
 EXPECTED_SERVICES_SKIPS = set()
 
@@ -52,6 +56,17 @@ def validate_report(report, probe, expected_skips=EXPECTED_SERVICES_SKIPS):
     return passed, total, skipped
 
 
+def select_firmware(target, region, listing):
+    firmware = (CN_FIRMWARE if region == "cn" else FIRMWARE)[target]
+    return firmware if firmware in listing.splitlines() else None
+
+
+def verify_ap(path, expected):
+    with path.open("rb") as image:
+        if hashlib.file_digest(image, "sha256").hexdigest() != expected:
+            raise ValueError(f"Firmware AP SHA-256 mismatch: {path}")
+
+
 def ctl(*args, check=True):
     r = run_capture([str(MIRAGECTL), *map(str, args)])
     if check and r.returncode != 0:
@@ -77,13 +92,18 @@ def bridge(port, key, addr, state, *methods):
     """Run bridge methods while confirming the pairing dialog on the band."""
     proc = subprocess.Popen([str(BRIDGE), str(port), key, str(state), *methods], stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, env=dict(os.environ, MAB_BAND=addr))
+    out = None
     if not (Path(state) / "link-keys").exists():
-        time.sleep(8)
-        ctl("tap", DEVICE, 106, 260, check=False)
-        for _ in range(6):
-            time.sleep(4)
-            ctl("tap", DEVICE, *PAIR_CONFIRM, check=False)
-    out, _ = proc.communicate(timeout=300)
+        # Stop tapping as soon as the bridge exits. Late confirmation taps
+        # otherwise reach the newly installed watchface or another app.
+        for delay, point in [(8, (106, 260))] + [(4, PAIR_CONFIRM)] * 6:
+            try:
+                out, _ = proc.communicate(timeout=delay)
+                break
+            except subprocess.TimeoutExpired:
+                ctl("tap", DEVICE, *point, check=False)
+    if out is None:
+        out, _ = proc.communicate(timeout=300)
     log_path = Path(state).parent / f"bridge-{time.time_ns()}.log"
     log_path.write_text(out)
     if proc.returncode != 0 or '"ok":false' in out:
@@ -91,10 +111,51 @@ def bridge(port, key, addr, state, *methods):
     return out
 
 
+def installer_page(path):
+    rows, bpp = png_rows(path)
+    # The status card and action rows have a gap. The installation log
+    # instead has one continuous dark panel with blue progress messages.
+    def rgb(x, y):
+        return rows[y][x * bpp:x * bpp + 3]
+
+    if min(rgb(20, 100)) > 60 and min(rgb(20, 237)) > 20 and max(rgb(20, 275)) < 10:
+        return "ready"
+    if min(rgb(106, 275)) > 8:
+        for y in range(80, 400, 3):
+            red, _, blue = rgb(20, y)
+            if blue > 150 and blue > red + 60:
+                return "log"
+    return None
+
+
+def start_installer(work):
+    shot = work / "installer-before.png"
+    for attempt in range(4):
+        ctl("screenshot", DEVICE, shot)
+        page = installer_page(shot)
+        if page == "log":
+            return  # A wake tap already started the installer.
+        if page == "ready":
+            ctl("tap", DEVICE, *RUN_BUTTON)
+            return
+        if attempt == 0:
+            ctl("tap", DEVICE, 106, 260)
+        elif attempt < 3:
+            # Home can wake back into Sleep. Swipe from the left edge to
+            # dismiss the foreground app before trying the install action.
+            ctl("swipe", DEVICE, 5, 260, 202, 260, 300)
+        else:
+            break
+        time.sleep(1.5)
+    raise RuntimeError(f"Installer watchface not visible: {shot}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", nargs="?", default="155", choices=["155", "179"],
+    parser.add_argument("target", nargs="?", default="155", choices=["155", "179", "230"],
                         help="Target firmware version (default: 155)")
+    parser.add_argument("--region", choices=["tc", "cn"], default="tc",
+                        help="Firmware region (default: tc). CN requires 179 and MIRAGE_LIBRARY")
     parser.add_argument("--services", action="store_true",
                         help="Run full microkernel services test suite instead of hello-portable SCAN")
     parser.add_argument("--module", type=Path,
@@ -108,13 +169,19 @@ def main():
     args = parser.parse_args()
 
     target = args.target
+    if args.region == "cn" and (target not in CN_FIRMWARE or not os.environ.get("MIRAGE_LIBRARY")):
+        parser.error("--region cn requires target 179 and an explicit MIRAGE_LIBRARY")
     if not (ROOT / f"targets/xiaomi-band-11-4.100.{target}/evidence/l2-sram-probe.json").exists():
         print(f"No L2 backend configuration for Band 11 .{target}; skipping")
         sys.exit(77)
-    fw = FIRMWARE[target]
-    if not MIRAGECTL.exists() or not PACKAGER.exists() or not BRIDGE.exists() or fw not in ctl("firmware", "list"):
+    fw = select_firmware(target, args.region, ctl("firmware", "list")) if MIRAGECTL.exists() else None
+    if not fw or not PACKAGER.exists() or not BRIDGE.exists():
         print("Mirage, the firmware, the Facetory packager or the bridge is missing; skipping")
         sys.exit(77)
+    if args.region == "cn":
+        target_file = ROOT / f"targets/xiaomi-band-11-4.100.{target}/target.toml"
+        verify_ap(LIBRARY / "Firmwares" / fw / "vela_ap.bin",
+                  tomllib.loads(target_file.read_text())["firmware_sha256"])
     work = Path(tempfile.mkdtemp(prefix="canopus-b11-"))
     tid = f"xiaomi-band-11-4.100.{target}"
     # 1. production installer for this firmware
@@ -162,10 +229,13 @@ def main():
     bridge(port, key, addr, state, 'install={"path":"%s","kind":"watchface"}' % (work / "installer.bin"),
            'setWatchface={"id":"000000000031"}', "watchfaces")
     time.sleep(10)
-    ctl("tap", DEVICE, 106, 260)
-    time.sleep(3)
-    ctl("tap", DEVICE, *RUN_BUTTON)
-    time.sleep(45)
+    start_installer(work)
+    # The installer advances on UI timers. Keep the panel awake during installation
+    # with the same inert header taps as ui_pages.Band11.
+    for _ in range(15):
+        time.sleep(3)
+        ctl("tap", DEVICE, 106, 30)
+    ctl("screenshot", DEVICE, work / "installer-after.png")
     # 4. deliver the module like the phone does, then verify/activate from a second face
     bridge(port, key, addr, state, 'install={"path":"%s","kind":"canopus"}' % package,
            'install={"path":"%s","kind":"watchface"}' % (work / "e2e.bin"),

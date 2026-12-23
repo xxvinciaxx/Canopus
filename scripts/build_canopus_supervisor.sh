@@ -141,6 +141,8 @@ for s in \
     manager/protocol/canopus_protocol.c \
     manager/client/canopus_client.c \
     manager/package/canopus_installer_bundle.c \
+    runtime/i18n/canopus_catalog.c \
+    manager/ui/canopus_i18n.c \
     manager/ui/canopus_manager.c \
     manager/ui/canopus_manager_native.c \
     runtime/ui/canopus_ui.c \
@@ -172,9 +174,12 @@ for s in \
     # flash-HAL writer enabled, Band 11 4.100.155/.179 exceed their file budget otherwise.
     [ "$s" != manager/service/canopus_supervisor_boot.c ] || SOURCE_FLAGS="-Oz"
     [ "$s" != manager/service/canopus_supervisor_platform.c ] || SOURCE_FLAGS="-Oz"
-    # The Band 10 and Band 9 Pro platform and runtime fit the existing file/resident budgets at -Oz
+    [ "$s" != runtime/i18n/canopus_catalog.c ] || SOURCE_FLAGS="-Oz"
+    [ "$s" != manager/ui/canopus_i18n.c ] || SOURCE_FLAGS="-Oz"
+    [ "$s" != manager/ui/canopus_manager_native.c ] || SOURCE_FLAGS="-Oz"
+    # The Band 10, Band 9 Pro, and Band 11 platform and runtime fit the existing file/resident budgets at -Oz
     case "$PROD_FAMILY" in
-        xiaomi-band-10|xiaomi-band-9-pro|xiaomi-band-10-pro) SOURCE_FLAGS="-Oz" ;;
+        xiaomi-band-10|xiaomi-band-9-pro|xiaomi-band-10-pro|xiaomi-band-11|redmi-watch-5-esim) SOURCE_FLAGS="-Oz" ;;
     esac
     $CC $TARGET_FLAGS $SOURCE_FLAGS $INC -c "$ROOT/$s" -o "$OUT/${base%.c}.o"
 done
@@ -194,6 +199,8 @@ ld.lld -r -T "$ROOT/scripts/canopus_supervisor_sections.ld" \
     "$OUT/canopus_protocol.o" \
     "$OUT/canopus_client.o" \
     "$OUT/canopus_installer_bundle.o" \
+    "$OUT/canopus_catalog.o" \
+    "$OUT/canopus_i18n.o" \
     "$OUT/canopus_manager.o" \
     "$OUT/canopus_manager_native.o" \
     "$OUT/canopus_ui.o" \
@@ -287,6 +294,7 @@ MANAGER_ICON_SOURCE="$ROOT/watchfaces/canopus-installer/manager_icon.bin"
     exit 1
 }
 mkdir -p "$PROD_FAMILY_STAGE"
+python3 "$ROOT/scripts/build_i18n_pack.py"
 if [ "$TARGET_ID" = xiaomi-band-9-pro-3.1.190 ]; then
     # The v8 firmware generation reads an lv_img_header_t, not the v9 header.
     python3 "$ROOT/scripts/convert_manager_icon.py" "$MANAGER_ICON_SOURCE" "$PROD_FAMILY_STAGE/manager_icon.bin"

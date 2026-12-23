@@ -19,10 +19,10 @@ import generate_installer_ui_assets
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = "xiaomi-band-11-4.100.139"
-TARGETS = (TARGET, "xiaomi-band-11-4.100.155", "xiaomi-band-11-4.100.179", "xiaomi-band-11-4.100.188")
+TARGETS = (TARGET, "xiaomi-band-11-4.100.155", "xiaomi-band-11-4.100.179", "xiaomi-band-11-4.100.188", "xiaomi-band-11-4.100.211", "xiaomi-band-11-4.100.230")
 FAMILY = ROOT / "watchfaces/canopus-installer-prod/xiaomi-band-11"
 COMMON = ROOT / "watchfaces/canopus-installer-prod/common"
-STATIC_ASSETS = ("main.lua", "manager_icon.bin") + generate_installer_ui_assets.ASSET_NAMES
+STATIC_ASSETS = ("main.lua", "manager_icon.bin", "canopus_i18n.bin") + generate_installer_ui_assets.ASSET_NAMES
 
 
 def native_metadata(target_id):
@@ -248,10 +248,13 @@ def main():
     profile_lua = "return {\n" + "".join(f"  {k} = {json.dumps(v)},\n" for k,v in native_profile.items())
     profile_lua += "  fingerprints = {\n" + "".join(f"    {{0x{a:08x}, 0x{w:08x}}},\n" for a, w in fingerprints) + "  },\n}\n"
     sys.path.insert(0, str(ROOT / "scripts"))
+    import build_i18n_pack
     import generate_boot_config
     boot_lua = generate_boot_config.boot_payload(args.target, profile_lua)
     main_resource = source.encode("utf-8")
-    resources = {"main.lua": main_resource, "manager_icon.bin": (ROOT / "watchfaces/canopus-installer/manager_icon.bin").read_bytes(),
+    resources = {"main.lua": main_resource,
+                 "manager_icon.bin": (ROOT / "watchfaces/canopus-installer/manager_icon.bin").read_bytes(),
+                 "canopus_i18n.bin": build_i18n_pack.build_pack_bytes(),
                  **generate_installer_ui_assets.generate_assets("narrow"),
                  f"canopus_loader_profile-{args.target}.bin": profile_lua.encode(),
                  f"canopus_stage1-{args.target}.bin": stage1, f"canopus_stage2-{args.target}.bin": stage2,

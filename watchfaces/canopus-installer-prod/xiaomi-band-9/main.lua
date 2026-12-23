@@ -732,13 +732,88 @@ local function device_error()
     return reply and signed32(u32le(reply, CPC2_HEADER + 24)) or 0
 end
 
-local ERROR_HINTS = {
-    [-21] = "内存不足：模块镜像过大，请缩小模块体积",
-    [-22] = "模块启动失败，已自动回退到上一版本",
-    [-25] = "模块连续崩溃，已被安全隔离并停用",
-    [-11] = "注册表数据异常，已自动保护",
-    [-6]  = "模块加载失败，请检查模块与设备固件是否兼容",
+local function detect_lang()
+    if type(io) ~= "table" or type(io.open) ~= "function" then return "en" end
+    local function norm_tag(s)
+        if type(s) ~= "string" then return nil end
+        local t = s:match("^%s*([A-Za-z][A-Za-z_%-]*)")
+        if not t then return nil end
+        local low = t:lower()
+        if low == "tw" then return "tw" end
+        if low:match("^ja") then return "ja" end
+        if low:match("^zh") then
+            if low:match("^zh[_%-]tw") or low:match("^zh[_%-]hk") or
+               low:match("^zh[_%-]mo") or low:match("^zh[_%-]hant") then
+                return "tw"
+            end
+            return "zh"
+        end
+        return "en"
+    end
+    local f = io.open("/data/canopus/lang", "rb")
+    if f then
+        local d = f:read("*a"); f:close()
+        local lang = norm_tag(d)
+        if lang then return lang end
+    end
+    f = io.open("/data/persist.db", "rb")
+    if f then
+        local carry, last_tag = "", nil
+        while true do
+            local chunk = f:read(4096)
+            if type(chunk) ~= "string" or #chunk == 0 then break end
+            local buf = carry .. chunk
+            local pos = 1
+            while true do
+                local s, e = buf:find("persist.locale", pos, true)
+                if not s then break end
+                local win = buf:sub(e + 1, e + 64)
+                local tag = win:match("([a-z][a-z]_[A-Z][A-Z])") or
+                            win:match("([a-z][a-z]%-[A-Za-z][A-Za-z%-]*)")
+                if tag then last_tag = tag end
+                pos = e + 1
+            end
+            carry = (#buf > 96) and buf:sub(-96) or buf
+        end
+        f:close()
+        local lang = norm_tag(last_tag)
+        if lang then return lang end
+    end
+    return "en"
+end
+
+local LANG = detect_lang()
+local ERROR_HINTS_MAP = {
+    zh = {
+        [-21] = "内存不足：模块镜像过大，请缩小模块体积",
+        [-22] = "模块启动失败，已自动回退到上一版本",
+        [-25] = "模块连续崩溃，已被安全隔离并停用",
+        [-11] = "注册表数据异常，已自动保护",
+        [-6]  = "模块加载失败，请检查模块与设备固件是否兼容",
+    },
+    tw = {
+        [-21] = "記憶體不足：模組映像過大，請縮小模組體積",
+        [-22] = "模組啟動失敗，已自動還原到上一版本",
+        [-25] = "模組連續崩潰，已被安全隔離並停用",
+        [-11] = "註冊表資料異常，已自動保護",
+        [-6]  = "模組載入失敗，請檢查模組與裝置韌體是否相容",
+    },
+    ja = {
+        [-21] = "メモリ不足：モジュールイメージが大きすぎます",
+        [-22] = "起動失敗のため前のバージョンへ戻しました",
+        [-25] = "連続クラッシュのためモジュールを無効化しました",
+        [-11] = "レジストリ異常を検出し自動保護しました",
+        [-6]  = "読込失敗、FW との互換性を確認してください",
+    },
+    en = {
+        [-21] = "Out of memory: module image too large",
+        [-22] = "Module failed to start, rolled back",
+        [-25] = "Module crash-looped and was disabled",
+        [-11] = "Registry corrupted, protected automatically",
+        [-6]  = "Module load failed; check firmware compatibility",
+    },
 }
+local ERROR_HINTS = ERROR_HINTS_MAP[LANG] or ERROR_HINTS_MAP.en
 
 local function execute_step(command, arg0)
     local reply, message = exchange(command,
@@ -906,6 +981,18 @@ local function run_installer()
         set_status("LOAD failed: " .. tostring(validation_error), '#ff9a9a')
         return
     end
+    local icon_ok, icon_error = stage_manager_icon()
+    if not icon_ok then
+        set_status("Run failed: " .. tostring(icon_error), '#ff9a9a')
+        return
+    end
+    do
+        local src = read_all(SCRIPT_PATH .. "canopus_i18n.bin", "rb")
+        if type(src) == "string" and #src >= 12 and read_all("/data/canopus/i18n.bin", "rb") ~= src then
+            local f = io.open("/data/canopus/i18n.bin", "wb")
+            if f then f:write(src); f:close() end
+        end
+    end
     if not supervisor_present() then
         set_status("Loading supervisor with mw/exec...")
         local loaded, load_error = load_supervisor()
@@ -914,11 +1001,6 @@ local function run_installer()
                 .. "\nReboot before retrying.", '#ff9a9a')
             return
         end
-    end
-    local icon_ok, icon_error = stage_manager_icon()
-    if not icon_ok then
-        set_status("Run failed: " .. tostring(icon_error), '#ff9a9a')
-        return
     end
     run_phase = 1
     set_status("Supervisor loaded; installing...")
@@ -939,7 +1021,7 @@ make_button("Clear Env", '#8a1f14', function()
         return
     end
     clear_armed = false
-    if run("rm -rf /data/canopus") then
+    if run("rm -r /data/canopus") then
         set_status("Environment cleared; reboot before Run", '#8ff0a4')
     else
         set_status("Clear Env failed", '#ff9a9a')

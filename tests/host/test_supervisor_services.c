@@ -2875,6 +2875,201 @@ TEST(ui_posts_wait_for_owner_heartbeat_and_cancel_on_release)
     CHECK_EQ(ctx->ui->post(ctx, ui_post_counter, &s_post_calls), CANOPUS_SVC_ERR_UNSUPPORTED);
 }
 
+static const char *test_locale;
+
+static int locale_property(void *cookie, const char *key, char *buf, uint32_t size)
+{
+    (void)cookie;
+    if (strcmp(key, "persist.locale") != 0) return -2;
+    return snprintf(buf, size, "%s", test_locale);
+}
+
+static int32_t legacy_set_entry(const struct canopus_context_v1 *ctx,
+                                const struct canopus_ui_entry_v1 *entry)
+{
+    (void)ctx;
+    return strcmp(entry->label, "Fallback") == 0 ? 0 : -1;
+}
+
+TEST(localized_entry_follows_manager_locale_without_replacing_borrowed_text)
+{
+    static const uint8_t pack[] = {
+        'C','I','1','8', 2,0,0,0, 2,0,0,0,
+        1,0,0,0, 36,0,0,0, 28,0,0,0,
+        3,0,0,0, 64,0,0,0, 4,0,0,0,
+        'E','N',0, '1','2','3','4','5','6','7','8','9','0','1','2',
+        '3','4','5','6','7','8','9','0','1','2','3','4',0, 'T','W',0,0
+    };
+    struct canopus_supervisor_v1 sup;
+    struct canopus_sup_platform_v1 pf = platform_with_fs;
+    pf.ui_page_close = p_ui_page_close;
+    pf.get_property = locale_property;
+    test_locale = "en-US";
+    g_heap_live = 0;
+    setup(&sup, &pf);
+    const struct canopus_context_v1 *ctx = canopus_supervisor_context(&sup, 0);
+    const struct canopus_ui_entry_v1 entry = {
+        .struct_size = sizeof(entry), .label = "Fallback", .on_open = entry_open
+    };
+    char label[CANOPUS_UI_ENTRY_LABEL_MAX];
+    struct canopus_context_v1 old = *ctx;
+    old.struct_size = offsetof(struct canopus_context_v1, set_localized_entry);
+    old.ui = &(const struct canopus_ui_obj){.set_entry = legacy_set_entry};
+    CHECK_EQ(canopus_ui_set_localized_entry(&old, &entry, 0), 0);
+
+    g_last_open_flags = 0;
+    CHECK_EQ(canopus_ui_set_localized_entry(ctx, &entry, 0), 0);
+    CHECK_EQ(g_last_open_flags, 0);
+    CHECK_EQ(canopus_supervisor_ui_label(&sup, 0, sup.locale, label), 0);
+    CHECK(strcmp(label, "Fallback") == 0);
+    CHECK_EQ(f_mkdir(0, "/data/canopus/r0.mod.portable"), 0);
+    int fd = f_open(0, "/data/canopus/r0.mod.portable/i18n.bin", CANOPUS_FS_WRITE);
+    CHECK(fd >= 0);
+    CHECK_EQ(f_write(0, fd, pack, sizeof(pack)), sizeof(pack));
+    CHECK_EQ(f_close(0, fd), 0);
+    CHECK_EQ(canopus_supervisor_ui_label(&sup, 0, sup.locale, label), 0);
+    CHECK(strcmp(label, "EN") == 0);
+    CHECK_EQ(g_heap_live, 0);
+
+    const char *borrowed = canopus_i18n_tr(ctx, 0);
+    g_last_open_flags = 0;
+    CHECK_EQ(canopus_supervisor_ui_label(&sup, 0, sup.locale, label), 0);
+    CHECK(strcmp(label, "EN") == 0);
+    CHECK_EQ(g_last_open_flags, 0);
+    test_locale = "zh-Hant";
+    canopus_supervisor_refresh_locale(&sup);
+    CHECK_EQ(canopus_supervisor_ui_label(&sup, 0, sup.locale, label), 0);
+    CHECK(strcmp(label, "TW") == 0);
+    CHECK_EQ(g_heap_live, 1);
+    CHECK(borrowed == canopus_i18n_tr(ctx, 0) && strcmp(borrowed, "EN") == 0);
+    ctx->i18n->release(ctx);
+
+    /* Empty and 24-byte translations both keep the complete fallback. */
+    CHECK_EQ(canopus_ui_set_localized_entry(ctx, &entry, 1), 0);
+    CHECK_EQ(canopus_supervisor_ui_label(&sup, 0, CANOPUS_LOCALE_ZH_TW, label), 0);
+    CHECK(strcmp(label, "Fallback") == 0);
+    CHECK_EQ(canopus_supervisor_ui_label(&sup, 0, CANOPUS_LOCALE_EN_US, label), 0);
+    CHECK(strcmp(label, "Fallback") == 0);
+
+    g_last_open_flags = 0;
+    CHECK_EQ(ctx->ui->set_entry(ctx, &entry), 0);
+    CHECK_EQ(canopus_supervisor_ui_label(&sup, 0, sup.locale, label), 0);
+    CHECK(strcmp(label, "Fallback") == 0);
+    CHECK_EQ(g_last_open_flags, 0);
+    CHECK_EQ(g_heap_live, 0);
+}
+
+TEST(module_catalog_follows_active_generation_and_releases_on_cleanup)
+{
+    static const uint8_t pack[] = {
+        'C','I','1','8', 2,0,0,0, 2,0,0,0,
+        1,0,0,0, 36,0,0,0, 7,0,0,0,
+        3,0,0,0, 43,0,0,0, 5,0,0,0,
+        'Y','e','s',0,'N','o',0, 'T','W',0,'X',0
+    };
+    struct canopus_supervisor_v1 sup;
+    struct canopus_sup_platform_v1 pf = platform_with_fs;
+    pf.get_property = locale_property;
+    test_locale = "zh-Hant";
+    g_heap_live = 0;
+    setup(&sup, &pf);
+    const struct canopus_context_v1 *ctx = canopus_supervisor_context(&sup, 0);
+    CHECK_EQ(ctx->i18n->locale(ctx), CANOPUS_LOCALE_ZH_TW);
+    CHECK_EQ(g_heap_live, 0);
+    struct canopus_context_v1 old = *ctx;
+    old.struct_size = offsetof(struct canopus_context_v1, i18n);
+    CHECK(!canopus_i18n_service(&old));
+
+    CHECK_EQ(ctx->fs->write_all(ctx, "i18n.bin", pack, sizeof(pack)), sizeof(pack));
+    CHECK(ctx->i18n->load(ctx) < 0);
+    sup.modules[0].active_gen = 1;
+    CHECK_EQ(f_mkdir(0, "/data/canopus/r1.mod.portable"), 0);
+    const char *path = "/data/canopus/r1.mod.portable/i18n.bin";
+    int fd = f_open(0, path, CANOPUS_FS_WRITE);
+    CHECK(fd >= 0);
+    CHECK_EQ(f_write(0, fd, pack, sizeof(pack) - 1), sizeof(pack) - 1);
+    CHECK_EQ(f_close(0, fd), 0);
+    CHECK_EQ(ctx->i18n->load(ctx), CANOPUS_SVC_ERR_IO);
+    CHECK_EQ(g_heap_live, 0);
+
+    fd = f_open(0, path, CANOPUS_FS_WRITE);
+    CHECK(fd >= 0);
+    CHECK_EQ(f_write(0, fd, pack, sizeof(pack)), sizeof(pack));
+    CHECK_EQ(f_close(0, fd), 0);
+    g_transfer_chunk = 2;
+    CHECK(strcmp(canopus_i18n_tr(ctx, 0), "TW") == 0);
+    CHECK_EQ(g_heap_live, 1);
+    g_fail_open = 1;
+    CHECK(strcmp(ctx->i18n->tr(ctx, 1), "X") == 0);
+    CHECK_EQ(ctx->i18n->tr(ctx, 2)[0], 0);
+    g_fail_open = 0;
+    test_locale = "ja-JP";
+    CHECK_EQ(ctx->i18n->load(ctx), 0);
+    CHECK_EQ(g_heap_live, 1);
+    CHECK(strcmp(ctx->i18n->tr(ctx, 1), "No") == 0);
+    ctx->i18n->release(ctx);
+    CHECK_EQ(g_heap_live, 0);
+    CHECK(strcmp(canopus_i18n_tr(ctx, 0), "Yes") == 0);
+    canopus_supervisor_release_services(&sup, 0);
+    CHECK_EQ(g_heap_live, 0);
+}
+
+TEST(bundled_paths_resolve_for_launcher_and_ui_and_abs_private_mkdir_ensures_root)
+{
+    struct canopus_supervisor_v1 sup;
+    const struct canopus_context_v1 *ctx;
+    struct canopus_ui_entry_v1 ui;
+    struct canopus_app_entry_v1 entry;
+    char root[CANOPUS_FS_PATH_MAX], path[CANOPUS_FS_PATH_MAX], buf[CANOPUS_FS_PATH_MAX];
+    char expected[CANOPUS_FS_PATH_MAX];
+    const char *resolved;
+    int fd;
+
+    setup_hw(&sup);
+    ctx = canopus_supervisor_context(&sup, 0u);
+    CHECK(ctx->fs->get_data_path(ctx, root, sizeof(root)) > 0);
+    /* Absolute paths under the module's private root auto-ensure m.<id>. */
+    snprintf(path, sizeof(path), "%s/incoming", root);
+    CHECK_EQ(ctx->fs->mkdir(ctx, path), CANOPUS_SVC_OK);
+    CHECK_EQ(ctx->fs->exists(ctx, path), 1);
+
+    /* Create a bundled resource in r<gen>.<id>/ (absent from m.<id>/). */
+    canopus_supervisor_resource_dir(buf, (const char *)sup.modules[0].module_id,
+                                    sup.modules[0].active_gen);
+    CHECK_EQ(f_mkdir(0, buf), 0);
+    snprintf(expected, sizeof(expected), "%s/logo.bin", buf);
+    CHECK(strncmp(expected, "/data/canopus/r0.", 17u) == 0);
+    fd = f_open(0, expected, CANOPUS_FS_WRITE);
+    CHECK(fd >= 0);
+    CHECK_EQ(f_write(0, fd, "LOGO", 4u), 4);
+    CHECK_EQ(f_close(0, fd), 0);
+
+    snprintf(path, sizeof(path), "%s/logo.bin", root);
+    resolved = canopus_supervisor_resolve_bundled_path(&sup, 0u, path, buf, sizeof(buf));
+    CHECK(resolved == buf);
+    CHECK(strcmp(resolved, expected) == 0);
+    /* Nested paths and missing files stay untouched. */
+    snprintf(path, sizeof(path), "%s/sub/logo.bin", root);
+    CHECK(canopus_supervisor_resolve_bundled_path(&sup, 0u, path, buf, sizeof(buf)) == path);
+    snprintf(path, sizeof(path), "%s/missing.bin", root);
+    CHECK(canopus_supervisor_resolve_bundled_path(&sup, 0u, path, buf, sizeof(buf)) == path);
+
+    /* Launcher icon resolves bundled resources while keeping caller idempotency. */
+    memset(&ui, 0, sizeof(ui));
+    ui.struct_size = sizeof(ui);
+    ui.on_open = entry_open;
+    CHECK_EQ(ctx->ui->set_entry(ctx, &ui), CANOPUS_SVC_OK);
+    snprintf(path, sizeof(path), "%s/logo.bin", root);
+    memset(&entry, 0, sizeof(entry));
+    entry.struct_size = sizeof(entry);
+    entry.label = "Alpha";
+    entry.icon = path;
+    CHECK_EQ(ctx->launcher->register_app(ctx, &entry), 0xCD);
+    CHECK(strcmp(g_launcher_icon, expected) == 0);
+    CHECK_EQ(ctx->launcher->register_app(ctx, &entry), 0xCD);
+    CHECK_EQ(g_launcher_publishes, 1);
+}
+
 static struct test_registry supervisor_services_tests[] = {
     { "notify_without_clock_keeps_cumulative_quota_until_release",
       notify_without_clock_keeps_cumulative_quota_until_release_wrapper },
@@ -2970,6 +3165,12 @@ static struct test_registry supervisor_services_tests[] = {
       ui_close_page_finishes_only_the_callers_open_page_wrapper },
     { "ui_pages_are_unsupported_without_the_manager_ui_hook",
       ui_pages_are_unsupported_without_the_manager_ui_hook_wrapper },
+    { "localized_entry_follows_manager_locale_without_replacing_borrowed_text",
+      localized_entry_follows_manager_locale_without_replacing_borrowed_text_wrapper },
+    { "module_catalog_follows_active_generation_and_releases_on_cleanup",
+      module_catalog_follows_active_generation_and_releases_on_cleanup_wrapper },
+    { "bundled_paths_resolve_for_launcher_and_ui_and_abs_private_mkdir_ensures_root",
+      bundled_paths_resolve_for_launcher_and_ui_and_abs_private_mkdir_ensures_root_wrapper },
 };
 
 int run_supervisor_services_tests(void)

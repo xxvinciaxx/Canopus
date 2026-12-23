@@ -38,6 +38,8 @@ PORTABLE_SRCS = \
 	../../manager/service/canopus_supervisor_connect.c \
 	../../manager/service/canopus_supervisor_services.c \
 	../../manager/package/canopus_installer_bundle.c \
+	../../runtime/i18n/canopus_catalog.c \
+	../../manager/ui/canopus_i18n.c \
 	../../manager/ui/canopus_manager.c \
 	../../manager/ui/canopus_manager_native.c \
 	../../manager/native-app/canopus_manager_app.c \
@@ -86,7 +88,8 @@ MODULE_ELF ?= ../../../Canopus-Module-BluetoothAudio/build/xiaomi-band-10-pro-3.
 
 all: $(BIN) $(SLEEP_BIN)
 
-$(BIN): $(RUNTIME_SRCS) $(TEST_SRCS) ../../sdk/c/canopus_abi.h ../../sdk/c/canopus_runtime.h
+$(BIN): $(RUNTIME_SRCS) $(TEST_SRCS) ../../sdk/c/canopus_abi.h ../../sdk/c/canopus_runtime.h ../../scripts/build_i18n_pack.py ../../manager/ui/canopus_i18n.h
+	python3 ../../scripts/build_i18n_pack.py
 	$(CC) $(CFLAGS) $(INC) $(RUNTIME_SRCS) $(TEST_SRCS) -o $(BIN)
 
 run: $(BIN) $(SLEEP_BIN)
