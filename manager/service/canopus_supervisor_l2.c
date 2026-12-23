@@ -15,9 +15,19 @@
  * timer and needs the SAR, session and crypto entry points as well, which not every target has. */
 #if CANOPUS_SUP_HAS_OWNER_PUMP
 
+#define L2_OWNER_ACTIVE_MS 10u
+#define L2_OWNER_IDLE_MS 2000u
+#define L2_OWNER_IDLE_GRACE_TICKS 300u
+#define L2_BT_BURST_MS 2u
+#define L2_BT_ACTIVE_MS 10u
+#define L2_BT_IDLE_MS 2000u
+#define L2_BT_IDLE_GRACE_TICKS 200u
+
 static void *s_timer;
 static uint64_t s_owner_timer[L2_PROBE_OWNER_TIMER_SIZE / sizeof(uint64_t)];
 static int s_owner_initialized, s_owner_running;
+static uint32_t s_owner_period;
+static uint32_t s_owner_idle_ticks;
 static void (*s_background_poll)(void *);
 static void *s_background_data;
 #ifdef CANOPUS_SUP_ET_REL_ENTRY
@@ -114,6 +124,7 @@ static uint32_t s_peer_epoch;
 static uint64_t s_bt_timer[L2_PROBE_OWNER_TIMER_SIZE / sizeof(uint64_t)];
 static int s_bt_initialized;
 static uint32_t s_bt_period;
+static uint32_t s_bt_idle_ticks;
 static uint16_t s_last_handle;
 static void *s_last_session;
 static int s_connected;
@@ -331,9 +342,17 @@ static void l2_bt_tick(void *timer)
     } else {
         s_event_turn = 0;
     }
-    period = (s_requests != 0 && s_requests[s_read].state != 0u) ||
-             s_responses[s_tx_read].state != 0u ||
-             (s_events != 0 && s_events[s_ev_read].state != 0u) ? 2u : 10u;
+    if ((s_requests != 0 && s_requests[s_read].state != 0u) ||
+        s_responses[s_tx_read].state != 0u ||
+        (s_events != 0 && s_events[s_ev_read].state != 0u)) {
+        s_bt_idle_ticks = 0u;
+        period = L2_BT_BURST_MS;
+    } else if (s_bt_idle_ticks < L2_BT_IDLE_GRACE_TICKS) {
+        s_bt_idle_ticks++;
+        period = L2_BT_ACTIVE_MS;
+    } else {
+        period = L2_BT_IDLE_MS;
+    }
     (void)l2_bt_start(period);
 }
 
@@ -410,9 +429,37 @@ void canopus_sup_l2_poll(void)
 void canopus_sup_l2_poll(void) {}
 #endif /* CANOPUS_SUP_HAS_L2 */
 
+static void l2_owner_tick(void *timer);
+
+static void l2_owner_set_period(uint32_t period)
+{
+    if (s_owner_period == period) return;
+    if (l2_native_timer_start(L2_PROBE_OWNER_LOOP, s_owner_timer,
+                              &s_owner_initialized, l2_owner_tick, period) == 0) {
+        s_owner_period = period;
+    }
+}
+
+static int l2_owner_has_pending_work(void)
+{
+#if CANOPUS_SUP_HAS_L2
+    if ((s_requests != 0 && s_requests[s_read].state != 0u) ||
+        s_responses[s_tx_read].state != 0u ||
+        (s_events != 0 && s_events[s_ev_read].state != 0u)) {
+        return 1;
+    }
+#endif
+#ifdef CANOPUS_SUP_ET_REL_ENTRY
+    if (s_deferred_ui_mask != 0u) return 1;
+#endif
+    return canopus_supervisor_has_active_bg_timers();
+}
+
 static void l2_owner_tick(void *timer)
 {
+    int busy;
     (void)timer;
+    busy = l2_owner_has_pending_work();
     canopus_sup_l2_poll();
 #ifdef CANOPUS_SUP_ET_REL_ENTRY
     if (s_deferred_ui_mask != 0u) {
@@ -420,9 +467,19 @@ static void l2_owner_tick(void *timer)
         s_deferred_ui_mask = 0u;
         if (m & 1u) (void)canopus_manager_native_install();
         if (m & 2u) (void)canopus_manager_native_open();
+        busy = 1;
     }
 #endif
     if (s_background_poll != 0) s_background_poll(s_background_data);
+    if (busy || l2_owner_has_pending_work()) {
+        s_owner_idle_ticks = 0u;
+        l2_owner_set_period(L2_OWNER_ACTIVE_MS);
+    } else if (s_owner_idle_ticks < L2_OWNER_IDLE_GRACE_TICKS) {
+        s_owner_idle_ticks++;
+        l2_owner_set_period(L2_OWNER_ACTIVE_MS);
+    } else {
+        l2_owner_set_period(L2_OWNER_IDLE_MS);
+    }
 }
 
 int canopus_sup_l2_background(void (*poll)(void *), void *data)
@@ -440,7 +497,9 @@ static void l2_tick(void *timer)
      * The vendor stops miwear-refresh (and thus LVGL) on screen-off; this
      * separate resident libuv timer stays on the same owner loop. */
     if (l2_native_timer_start(L2_PROBE_OWNER_LOOP, s_owner_timer,
-                              &s_owner_initialized, l2_owner_tick, 10u) != 0) return;
+                              &s_owner_initialized, l2_owner_tick, L2_OWNER_ACTIVE_MS) != 0) return;
+    s_owner_period = L2_OWNER_ACTIVE_MS;
+    s_owner_idle_ticks = 0u;
     s_owner_running = 1;
     ((delete_fn)(uintptr_t)L2_PROBE_TIMER_DELETE)(timer);
     s_timer = 0;

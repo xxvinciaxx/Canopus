@@ -2167,8 +2167,13 @@ static int sup_start_timer_pump(void *cookie, void (*poll)(void *), void *data)
     s_service_timer_data = data;
     /* Called on the UI owner. The heartbeat is boot-resident and follows
      * LVGL suspend/resume on screen-off; UI reconstruction is unsupported. */
+#ifdef CANOPUS_MGR_REDMI_WATCH
+    s_service_timer = ((timer_create_fn)(uintptr_t)CANOPUS_SUP_LV_TIMER_CREATE)
+        (sup_service_timer_tick, 33u, 0);
+#else
     s_service_timer = ((timer_create_fn)(uintptr_t)CANOPUS_SUP_LV_TIMER_CREATE)
         (sup_service_timer_tick, 10u, 0);
+#endif
     return s_service_timer != 0 ? CANOPUS_SVC_OK : CANOPUS_SVC_ERR_NOMEM;
 }
 #define SUP_TIMER_PUMP sup_start_timer_pump

@@ -1308,6 +1308,18 @@ static void svc_timers_poll(struct canopus_supervisor_v1 *sup, int foreground)
     s_timer_dispatching = 0;
 }
 
+int canopus_supervisor_has_active_bg_timers(void)
+{
+    uint32_t i;
+    for (i = 0u; i < CANOPUS_MAX_TIMERS; i++) {
+        if (s_timers[i].used && s_timers[i].running &&
+            s_timers[i].background && s_timers[i].cb != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 void canopus_supervisor_timers_poll(struct canopus_supervisor_v1 *sup)
 {
     svc_timers_poll(sup, 0);

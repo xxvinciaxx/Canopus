@@ -475,6 +475,7 @@ void canopus_supervisor_services_bind(struct canopus_supervisor_v1 *sup);
 /* Dispatches due module timers, including during sleep_ms. UI posts wait for
  * the platform's separate foreground heartbeat callback. */
 void canopus_supervisor_timers_poll(struct canopus_supervisor_v1 *sup);
+int canopus_supervisor_has_active_bg_timers(void);
 /* Starts the heartbeat that runs canopus_supervisor_stability_poll. Non-zero
  * when the platform has no event source, in which case a module counts as
  * stable once it is up. */
