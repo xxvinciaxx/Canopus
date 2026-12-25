@@ -216,6 +216,7 @@ fn compile_rust(
             }
         }
     }
+    let is_o65m = target.is_some_and(|t| t.target_id.starts_with("redmi-watch-5-esim-"));
     let mut ld_cmd = Command::new(tool("LD", "ld.lld"));
     // A staticlib includes Rust runtime archive members with many independent
     // sections. Relocatable linking otherwise retains all their unused tables
@@ -223,16 +224,19 @@ fn compile_rust(
     // look like firmware addresses to the verifier. Keep the module ABI roots;
     // their relocations retain every reachable callback, while LLD also retains
     // .init_array/.fini_array and the functions referenced by those arrays.
+    ld_cmd.args([
+        "-r",
+        "--gc-sections",
+        "-u",
+        "canopus_module_descriptor",
+        "-u",
+        "canopus_mod_stop",
+    ]);
+    if is_o65m {
+        ld_cmd.args(["-u", "module_initialize"]);
+    }
     ld_cmd
-        .args([
-            "-r",
-            "--gc-sections",
-            "-u",
-            "canopus_module_descriptor",
-            "-u",
-            "canopus_mod_stop",
-            "-T",
-        ])
+        .arg("-T")
         .arg(root.join("sdk/rust/c_shim/module.ld"))
         .arg(&shim_o)
         .arg(archive);
@@ -241,6 +245,9 @@ fn compile_rust(
     }
     ld_cmd.arg("-o").arg(&out);
     run(&mut ld_cmd, "linking the module")?;
+    if is_o65m {
+        patch_et_rel_entry(&out)?;
+    }
     Ok(out)
 }
 
