@@ -2,13 +2,13 @@ schema = 1
 
 [module]
 id = "motion_vg"
-version = "0.2.0"
-version_code = 4
+version = "0.5.1"
+version_code = 12
 kind = "target"
 language = "c"
 lifecycle = "removable"
 canopus_abi = "2"
-description = "VelaMotion v0.2: Interruptible spring physics + Vivante VG-Lite 2.5D hardware vector morphing (.vmot) + Liquid Glass motion engine for REDMI Watch 5 eSIM (o65m 3.110.078)"
+description = "VelaMotion v0.4: System-event Liquid Glass Dynamic Pill (charging/HR uORB) + Interruptible spring physics + Vivante VG-Lite 2.5D hardware vector morphing (.vmot) + Liquid Glass motion engine for REDMI Watch 5 eSIM (o65m 3.110.078)"
 
 [build]
 sources = ["motion_vg.c"]
@@ -17,11 +17,13 @@ allowed_constants = [
   "0x609b07f1",
   "0x60aa214d",
   "0x60aa2655",
+  "0x60faa7e9",
   "0x60faade1",
   "0x60fae939",
   "0x60faec45",
   "0x60faf0c5",
   "0x60faf7b9",
+  "0x61ba5290",
 ]
 
 [targets]

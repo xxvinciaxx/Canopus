@@ -19,12 +19,54 @@
 #include "canopus_ui.h"
 
 #define HRV_MODULE_ID      "hrv_engine"
-#define HRV_MODULE_VERSION "2.0.1"
+#define HRV_MODULE_VERSION "2.1.2"
 
-/* NuttX O_* read flags on o65m 3.110.078 */
+#ifndef CANOPUS_TARGET_ID
+#define CANOPUS_TARGET_ID  "redmi-watch-5-esim-3.110.078"
+#endif
+
+/* Verified o65m 3.110.078 NuttX VFS & LVGL v9 Thumb callable addresses */
+#ifndef FW_NUTTX_OPEN
+#define FW_NUTTX_OPEN      0x60b75ffdu
+#endif
+#ifndef FW_NUTTX_READ
+#define FW_NUTTX_READ      0x60b766cdu
+#endif
+#ifndef FW_NUTTX_WRITE
+#define FW_NUTTX_WRITE     0x60b77a05u
+#endif
+#ifndef FW_NUTTX_CLOSE
+#define FW_NUTTX_CLOSE     0x60b728b5u
+#endif
+#ifndef FW_NUTTX_UNLINK
+#define FW_NUTTX_UNLINK    0x60b778c5u
+#endif
+#ifndef FW_NUTTX_RENAME
+#define FW_NUTTX_RENAME    0x60b7674du
+#endif
+#ifndef FW_LV_TIMER_CREATE
+#define FW_LV_TIMER_CREATE 0x60a616f5u
+#endif
+#ifndef FW_LV_TIMER_DEL
+#define FW_LV_TIMER_DEL    0x60a61769u
+#endif
+
+/* Verified NuttX O_* flags on o65m 3.110.078 */
 #define NUTTX_O_RDONLY   0x0001
+#define NUTTX_O_WRONLY   0x0002
+#define NUTTX_O_CREAT    0x0004
+#define NUTTX_O_APPEND   0x0010
+#define NUTTX_O_TRUNC    0x0020
 #define NUTTX_O_NONBLOCK 0x0040
 #define NUTTX_O_CLOEXEC  0x0400
+
+/* QuickApp (com.hrv.o65m) drop-in IPC mirror & coexistence guards */
+#define QA_HRV_LIVE_PATH   "/data/quickapp/files/com.hrv.o65m/hrv_live.json"
+#define QA_HRV_LIVE_TMP    "/data/quickapp/files/com.hrv.o65m/hrv_live.tmp"
+#define QA_HRV_HIST_PATH   "/data/quickapp/files/com.hrv.o65m/hrv_history.jsonl"
+#define QA_HRV_CMD_PATH    "/data/quickapp/files/com.hrv.o65m/hrv_cmd.txt"
+#define HRV_KILL_PATH      "/data/no_hrv"
+#define BUILTIN_DAEMON_WASM "/quickapp/hrv_daemon.wasm" 
 
 /* Verified o65m uORB device nodes */
 #define DEV_PPG1       "/dev/uorb/sensor_ppgd1"
@@ -34,16 +76,38 @@
 #define DEV_TEMP       "/dev/uorb/sensor_temp1"
 #define DEV_BARO       "/dev/uorb/sensor_baro0"
 #define DEV_OFFBODY    "/dev/uorb/algo_off_body0"
+#define DEV_WEAR_STATE "/dev/uorb/wear_state0"
 #define DEV_SLEEP      "/dev/uorb/algo_sleep0"
 #define DEV_SLEEP_FLAG "/dev/uorb/app_data_sleep_stage_flag0"
 #define DEV_HR         "/dev/uorb/algo_heartrate5"
 #define DEV_SCREEN     "/dev/uorb/screen_status0"
+#define DEV_BATTERY    "/dev/uorb/battery_state0"
 
 /* Module-scoped filenames (inside /data/canopus/m.hrv_engine/) */
 #define FS_LIVE_NAME   "hrv_live.json"
 #define FS_HIST_NAME   "hrv_history.jsonl"
 #define FS_CFG_NAME    "hrv_config.txt"
 
+
+/* Wall-clock 10-min DailyHR grid & adaptive early-stop (aligned with hrv_daemon.c) */
+#define WALLCLOCK_SLOT_SEC        600u
+#define SMART_AWAKE_MIN_GAP_SEC   1680u
+#define SMART_SLEEP_MIN_GAP_SEC   1080u
+#define HIGH_AWAKE_MIN_GAP_SEC    1080u
+#define HIGH_SLEEP_MIN_GAP_SEC    480u
+#define ECO_AWAKE_MIN_GAP_SEC     3480u
+#define ECO_SLEEP_MIN_GAP_SEC     1680u
+
+#define FAILFAST_MIN_SEC          12
+#define FAILFAST_MAX_SEC          20
+#define FAILFAST_MIN_BEATS        6
+#define FAILFAST_MAX_MOT_REJ      4u
+#define FAILFAST_ACC_PEAK_MILLI   650
+#define SLEEP_EARLY_STOP_SEC      45
+#define SLEEP_EARLY_MIN_BEATS     35
+#define SLEEP_EARLY_MIN_PAIRS     30
+#define SLEEP_EARLY_MAX_MOT       2u
+#define SLEEP_EARLY_MAX_OUT       4u
 
 /* DSP parameters (verified on o65m 25 Hz dual-PPG hardware) */
 #define DURATION_SEC      60
@@ -378,27 +442,68 @@ static int parse_i32(const char *s, int32_t *out)
     return 1;
 }
 
-/* --- NuttX VFS wrappers using o65m target veneers --- */
+/* --- NuttX VFS wrappers using verified o65m 3.110.078 addresses --- */
 static int nuttx_open(const char *path, int oflags, int mode)
 {
     typedef int (*open_fn)(const char *, int, ...);
-    return ((open_fn)(uintptr_t)CANOPUS_SUP_NUTTX_OPEN)(path, oflags, mode);
+    return ((open_fn)(uintptr_t)FW_NUTTX_OPEN)(path, oflags, mode);
 }
 
 static int nuttx_read(int fd, void *buf, uint32_t len)
 {
-    return canopus_fw_read(fd, buf, len);
+    typedef int (*read_fn)(int, void *, uint32_t);
+    return ((read_fn)(uintptr_t)FW_NUTTX_READ)(fd, buf, len);
+}
+
+static int nuttx_write(int fd, const void *buf, uint32_t len)
+{
+    typedef int (*write_fn)(int, const void *, uint32_t);
+    return ((write_fn)(uintptr_t)FW_NUTTX_WRITE)(fd, buf, len);
 }
 
 static void nuttx_close(int fd)
 {
-    if (fd >= 0) (void)canopus_fw_close(fd);
+    typedef int (*close_fn)(int);
+    if (fd >= 0) (void)((close_fn)(uintptr_t)FW_NUTTX_CLOSE)(fd);
+}
+
+static void nuttx_unlink(const char *path)
+{
+    typedef int (*unlink_fn)(const char *);
+    (void)((unlink_fn)(uintptr_t)FW_NUTTX_UNLINK)(path);
+}
+
+static int nuttx_rename(const char *oldp, const char *newp)
+{
+    typedef int (*rename_fn)(const char *, const char *);
+    return ((rename_fn)(uintptr_t)FW_NUTTX_RENAME)(oldp, newp);
+}
+
+static int nuttx_file_exists(const char *path)
+{
+    int fd = nuttx_open(path, NUTTX_O_RDONLY, 0);
+    if (fd >= 0) {
+        nuttx_close(fd);
+        return 1;
+    }
+    return 0;
+}
+
+/* Returns 1 if firmware has built-in hrv_daemon.wasm active (and /data/no_hrv not set) */
+static int hrv_builtin_daemon_active(void)
+{
+    return nuttx_file_exists(BUILTIN_DAEMON_WASM) && !nuttx_file_exists(HRV_KILL_PATH);
+}
+
+static void *lv_timer_start_ms(void (*cb)(void *), uint32_t period_ms)
+{
+    typedef void *(*lv_timer_create_fn)(void (*)(void *), uint32_t, void *);
+    return ((lv_timer_create_fn)(uintptr_t)FW_LV_TIMER_CREATE)(cb, period_ms, 0);
 }
 
 static void *lv_timer_start_200ms(void (*cb)(void *))
 {
-    typedef void *(*lv_timer_create_fn)(void (*)(void *), uint32_t, void *);
-    return ((lv_timer_create_fn)(uintptr_t)FW_LV_TIMER_CREATE)(cb, 200u, 0);
+    return lv_timer_start_ms(cb, 200u);
 }
 
 static void lv_timer_stop_and_del(void *t)
@@ -931,15 +1036,24 @@ struct hrv_mod_s {
     const struct canopus_context_v1 *ctx;
     int32_t timer_id;
     void *lv_timer;
+    int32_t qa_cmd_timer_id;
+    void *qa_cmd_timer;
+    uint64_t last_ui_ev_ms;
     int in_lv_timer;
+    int in_ui_event;
+    int qa_live_synced;
+    uint32_t qa_poll_ticks;
     int32_t wake_lock_id;
     int active;
 
     int fd_offbody;
+    int fd_wear_state;
     int fd_sleep;
     int fd_sleep_flag;
     int fd_hr;
     int fd_screen;
+    int fd_battery;
+    int events_opened;
 
     int fd_ppg1;
     int fd_ppg2;
@@ -954,6 +1068,7 @@ struct hrv_mod_s {
     int sleep_flag;
     uint32_t sys_hr_bpm;
     int screen_on;
+    int is_charging;
 
     int32_t temp_c100;       /* 0.01 C units (e.g. 33.45 C = 3345) */
     int64_t temp_sum_c100;
@@ -1040,11 +1155,52 @@ static uint64_t get_now_sec(const struct canopus_context_v1 *ctx)
     return 0ULL;
 }
 
-static int get_effective_interval_min(void)
+static int is_smart_mode(int mode)
 {
-    if (s_mod.sched_mode == 0) return 0;
-    if (s_mod.sched_mode == 1) return s_mod.is_sleeping ? 5 : 15;
-    return s_mod.sched_mode;
+    return (mode == 1 || mode == 2 || mode == 3);
+}
+
+static uint64_t align_next_slot(uint64_t now, uint32_t slot_sec, uint32_t min_gap_sec)
+{
+    uint64_t next;
+    if (slot_sec == 0u) return 0ULL;
+    if (now < 1700000000ULL) {
+        return now + (uint64_t)((min_gap_sec > 0u) ? min_gap_sec : slot_sec);
+    }
+    next = (u64_div_u32(now, slot_sec) + 1ULL) * (uint64_t)slot_sec;
+    while (next - now < (uint64_t)min_gap_sec) {
+        next += (uint64_t)slot_sec;
+    }
+    return next;
+}
+
+static uint64_t schedule_next_auto(uint64_t now, int is_backoff)
+{
+    uint32_t slot, min_gap;
+    if (s_mod.sched_mode == 0) return 0ULL;
+    if (is_smart_mode(s_mod.sched_mode)) {
+        if (is_backoff) {
+            return align_next_slot(now, WALLCLOCK_SLOT_SEC, 480u);
+        }
+        if (s_mod.sched_mode == 2) {
+            return align_next_slot(now, WALLCLOCK_SLOT_SEC,
+                                   s_mod.is_sleeping ? HIGH_SLEEP_MIN_GAP_SEC : HIGH_AWAKE_MIN_GAP_SEC);
+        }
+        if (s_mod.sched_mode == 3) {
+            return align_next_slot(now, WALLCLOCK_SLOT_SEC,
+                                   s_mod.is_sleeping ? ECO_SLEEP_MIN_GAP_SEC : ECO_AWAKE_MIN_GAP_SEC);
+        }
+        return align_next_slot(now, WALLCLOCK_SLOT_SEC,
+                               s_mod.is_sleeping ? SMART_SLEEP_MIN_GAP_SEC : SMART_AWAKE_MIN_GAP_SEC);
+    }
+    slot = (uint32_t)s_mod.sched_mode * 60u;
+    if (is_backoff) {
+        uint32_t bslot = (slot < WALLCLOCK_SLOT_SEC) ? slot : WALLCLOCK_SLOT_SEC;
+        min_gap = (bslot > 120u) ? (bslot - 120u) : 60u;
+        return align_next_slot(now, bslot, min_gap);
+    }
+    min_gap = (slot > 120u) ? (slot - 120u) : 60u;
+    return align_next_slot(now, slot, min_gap);
 }
 
 /* --- Module config & personal baseline persistence via ctx->fs --- */
@@ -1082,6 +1238,8 @@ static void load_config(const struct canopus_context_v1 *ctx)
         else if (str_eq_prefix(line, "mode=15")) s_mod.sched_mode = 15;
         else if (str_eq_prefix(line, "mode=30")) s_mod.sched_mode = 30;
         else if (str_eq_prefix(line, "mode=5")) s_mod.sched_mode = 5;
+        else if (str_eq_prefix(line, "mode=3")) s_mod.sched_mode = 3;
+        else if (str_eq_prefix(line, "mode=2")) s_mod.sched_mode = 2;
         else if (str_eq_prefix(line, "mode=1")) s_mod.sched_mode = 1;
         else if (str_eq_prefix(line, "bn=") && parse_i32(line + 3, &val) && val >= 0 && val <= 9999) {
             s_mod.base_n = val;
@@ -1247,6 +1405,7 @@ static uint32_t build_live_json(char *out, uint32_t cap, uint64_t now, const cha
     sb_str(&b, ",\"sec\":"); sb_i32(&b, elapsed);
     sb_str(&b, ",\"ch\":"); sb_i32(&b, s_mod.ch_mode);
     sb_str(&b, ",\"wrist\":"); sb_i32(&b, s_mod.is_wrist);
+    sb_str(&b, ",\"chg\":"); sb_i32(&b, s_mod.is_charging);
     sb_str(&b, ",\"slp\":"); sb_i32(&b, s_mod.is_sleeping);
     sb_str(&b, ",\"slp_s\":"); sb_i32(&b, s_mod.sleep_stage);
     sb_str(&b, ",\"slp_f\":"); sb_i32(&b, s_mod.sleep_flag);
@@ -1310,6 +1469,16 @@ static void write_live_json(const struct canopus_context_v1 *ctx, uint64_t now, 
     if (ctx != 0 && ctx->fs != 0 && ctx->fs->write_all != 0) {
         (void)ctx->fs->write_all(ctx, FS_LIVE_NAME, s_json_buf, len);
     }
+    if (!hrv_builtin_daemon_active()) {
+        int qfd = nuttx_open(QA_HRV_LIVE_TMP, NUTTX_O_WRONLY | NUTTX_O_CREAT | NUTTX_O_TRUNC, 0644);
+        if (qfd >= 0) {
+            (void)nuttx_write(qfd, s_json_buf, len);
+            nuttx_close(qfd);
+            if (nuttx_rename(QA_HRV_LIVE_TMP, QA_HRV_LIVE_PATH) == 0) {
+                s_mod.qa_live_synced = 1;
+            }
+        }
+    }
 }
 
 static void push_connect_json(const struct canopus_context_v1 *ctx, const char *buf, uint32_t len)
@@ -1338,14 +1507,16 @@ static void record_history_in_mem(uint64_t now)
     if (s_mod.hist_count < HIST_RING_CAP) s_mod.hist_count++;
 }
 
-static void save_history_record(const struct canopus_context_v1 *ctx, uint64_t now)
+/* Returns: 1 = saved, 0 = skipped (low quality), -1 = QuickApp file write failed */
+static int save_history_record(const struct canopus_context_v1 *ctx, uint64_t now)
 {
     struct sbuf_s b;
     int32_t fd;
+    int qa_ok = 1;
     if (!s_mod.dsp.has_metrics ||
         s_mod.dsp.rr_count < MIN_VALID_BEATS ||
         s_mod.dsp.valid_pairs < MIN_VALID_PAIRS) {
-        return;
+        return 0;
     }
 
     s_mod.has_last_result = 1;
@@ -1410,7 +1581,18 @@ static void save_history_record(const struct canopus_context_v1 *ctx, uint64_t n
             (void)ctx->fs->close(ctx, fd);
         }
     }
+    if (!hrv_builtin_daemon_active()) {
+        int qfd = nuttx_open(QA_HRV_HIST_PATH, NUTTX_O_WRONLY | NUTTX_O_CREAT | NUTTX_O_APPEND, 0644);
+        if (qfd >= 0) {
+            int w = nuttx_write(qfd, s_hist_buf, b.pos);
+            nuttx_close(qfd);
+            if (w != (int)b.pos) qa_ok = 0;
+        } else {
+            qa_ok = 0;
+        }
+    }
     push_connect_json(ctx, s_hist_buf, b.pos);
+    return qa_ok ? 1 : -1;
 }
 
 /* --- Forward declarations for UI refresh --- */
@@ -1425,7 +1607,7 @@ static void ui_refresh_task(const struct canopus_context_v1 *ctx, void *user_dat
 
 static void request_ui_refresh(const struct canopus_context_v1 *ctx)
 {
-    if (!s_mod.ui_open || s_mod.ui_ctx == 0) return;
+    if (!s_mod.ui_open || s_mod.ui_ctx == 0 || s_mod.in_ui_event) return;
     if (s_mod.in_lv_timer) {
         (void)render_ui(ctx, s_mod.ui_ctx);
         return;
@@ -1446,41 +1628,87 @@ static void hrv_lv_timer_cb(void *timer)
     s_mod.in_lv_timer = 0;
 }
 
-/* --- Bounded uORB event topic polling (never loops unbounded on UI thread) --- */
-static void poll_event_topics(void)
+/* Lazily open lightweight non-blocking uORB event topics after boot (mirrors hrv_daemon.c) */
+static void ensure_event_topics_open(void)
+{
+    int flags = NUTTX_O_RDONLY | NUTTX_O_NONBLOCK | NUTTX_O_CLOEXEC;
+    if (s_mod.events_opened) return;
+    s_mod.events_opened = 1;
+    s_mod.fd_offbody    = nuttx_open(DEV_OFFBODY,    flags, 0);
+    s_mod.fd_wear_state = nuttx_open(DEV_WEAR_STATE, flags, 0);
+    s_mod.fd_sleep      = nuttx_open(DEV_SLEEP,      flags, 0);
+    s_mod.fd_sleep_flag = nuttx_open(DEV_SLEEP_FLAG, flags, 0);
+    s_mod.fd_screen     = nuttx_open(DEV_SCREEN,     flags, 0);
+    s_mod.fd_battery    = nuttx_open(DEV_BATTERY,    flags, 0);
+}
+
+/* --- Bounded uORB event topic polling (aligned with hrv_daemon.c) ---
+ * Returns bitmask: bit 0 = wrist changed, bit 1 = sleep changed, bit 2 = charging changed. */
+static int poll_event_topics(void)
 {
     struct algo_u64_u32_s ev;
     uint8_t obuf[16];
     uint8_t sbuf[24];
+    uint8_t bbuf[32];
     uint8_t sflag;
     int lim;
+    int prev_wrist = s_mod.is_wrist;
+    int prev_sleep = s_mod.is_sleeping;
+    int prev_chg   = s_mod.is_charging;
+    int changed = 0;
 
     if (s_mod.fd_offbody >= 0) {
-        for (lim = 0; lim < 4 && nuttx_read(s_mod.fd_offbody, obuf, (uint32_t)sizeof(obuf)) == (int)sizeof(obuf); lim++) {
+        for (lim = 0; lim < 8 && nuttx_read(s_mod.fd_offbody, obuf, (uint32_t)sizeof(obuf)) == (int)sizeof(obuf); lim++) {
             s_mod.is_wrist = (obuf[8] != 0u) ? 1 : 0;
         }
     }
+    if (s_mod.fd_wear_state >= 0) {
+        for (lim = 0; lim < 8 && nuttx_read(s_mod.fd_wear_state, &ev, (uint32_t)sizeof(ev)) == (int)sizeof(ev); lim++) {
+            if (ev.val == 1u) {
+                s_mod.is_wrist = 1;
+            } else if (ev.val == 2u) {
+                s_mod.is_wrist = 0;
+            }
+        }
+    }
     if (s_mod.fd_sleep >= 0) {
-        for (lim = 0; lim < 4 && nuttx_read(s_mod.fd_sleep, sbuf, (uint32_t)sizeof(sbuf)) == (int)sizeof(sbuf); lim++) {
-            s_mod.sleep_stage = (int)sbuf[0];
-            s_mod.is_sleeping = (sbuf[0] != 0u) ? 1 : 0;
+        for (lim = 0; lim < 8 && nuttx_read(s_mod.fd_sleep, sbuf, (uint32_t)sizeof(sbuf)) == (int)sizeof(sbuf); lim++) {
+            uint8_t st = sbuf[0];
+            s_mod.sleep_stage = (int)st;
+            if (st == 3u || st == 5u) {
+                s_mod.is_sleeping = 1;
+            } else if (st == 4u) {
+                s_mod.is_sleeping = 0;
+            }
         }
     }
     if (s_mod.fd_sleep_flag >= 0) {
-        for (lim = 0; lim < 4 && nuttx_read(s_mod.fd_sleep_flag, &sflag, 1u) == 1; lim++) {
+        for (lim = 0; lim < 8 && nuttx_read(s_mod.fd_sleep_flag, &sflag, 1u) == 1; lim++) {
             s_mod.sleep_flag = (int)sflag;
         }
     }
     if (s_mod.fd_hr >= 0) {
-        for (lim = 0; lim < 4 && nuttx_read(s_mod.fd_hr, &ev, (uint32_t)sizeof(ev)) == (int)sizeof(ev); lim++) {
+        for (lim = 0; lim < 8 && nuttx_read(s_mod.fd_hr, &ev, (uint32_t)sizeof(ev)) == (int)sizeof(ev); lim++) {
             if (ev.val >= 35u && ev.val <= 220u) s_mod.sys_hr_bpm = ev.val;
         }
     }
     if (s_mod.fd_screen >= 0) {
-        for (lim = 0; lim < 4 && nuttx_read(s_mod.fd_screen, &ev, (uint32_t)sizeof(ev)) == (int)sizeof(ev); lim++) {
+        for (lim = 0; lim < 8 && nuttx_read(s_mod.fd_screen, &ev, (uint32_t)sizeof(ev)) == (int)sizeof(ev); lim++) {
             s_mod.screen_on = (ev.val != 0u) ? 1 : 0;
         }
     }
+    if (s_mod.fd_battery >= 0) {
+        for (lim = 0; lim < 8 && nuttx_read(s_mod.fd_battery, bbuf, (uint32_t)sizeof(bbuf)) == (int)sizeof(bbuf); lim++) {
+            uint32_t online = (uint32_t)bbuf[12] | ((uint32_t)bbuf[13] << 8) |
+                              ((uint32_t)bbuf[14] << 16) | ((uint32_t)bbuf[15] << 24);
+            s_mod.is_charging = (online != 0u) ? 1 : 0;
+        }
+    }
+
+    if (s_mod.is_wrist != prev_wrist) changed |= 1;
+    if (s_mod.is_sleeping != prev_sleep) changed |= 2;
+    if (s_mod.is_charging != prev_chg) changed |= 4;
+    return changed;
 }
 
 /* --- Capture lifecycle --- */
@@ -1494,10 +1722,9 @@ static void release_wake_lock(const struct canopus_context_v1 *ctx)
 }
 
 static void stop_capture(const struct canopus_context_v1 *ctx, uint64_t now,
-                         int save_res, const char *status)
+                         int save_res, const char *status, int is_backoff)
 {
     int was_manual = s_mod.is_manual;
-    int iv;
 
     if (s_mod.lv_timer != 0) {
         lv_timer_stop_and_del(s_mod.lv_timer);
@@ -1514,13 +1741,20 @@ static void stop_capture(const struct canopus_context_v1 *ctx, uint64_t now,
     nuttx_close(s_mod.fd_gyro); s_mod.fd_gyro = -1;
     nuttx_close(s_mod.fd_temp); s_mod.fd_temp = -1;
     nuttx_close(s_mod.fd_baro); s_mod.fd_baro = -1;
+    nuttx_close(s_mod.fd_hr);   s_mod.fd_hr   = -1;
     s_mod.running = 0;
     release_wake_lock(ctx);
 
     if (save_res) {
+        int save_rc;
         dsp_compute_metrics(&s_mod.dsp);
         compute_multimodal_readiness(ctx, 1);
-        save_history_record(ctx, now);
+        save_rc = save_history_record(ctx, now);
+        if (save_rc == 0) {
+            status = "done_low_quality";
+        } else if (save_rc < 0) {
+            status = "hist_write_err";
+        }
         if (was_manual && ctx != 0) {
             if (ctx->haptics != 0 && ctx->haptics->vibrate != 0) {
                 (void)ctx->haptics->vibrate(ctx, 40u);
@@ -1543,22 +1777,27 @@ static void stop_capture(const struct canopus_context_v1 *ctx, uint64_t now,
         }
     }
 
-    iv = get_effective_interval_min();
-    s_mod.next_auto_sec = (iv > 0) ? (now + (uint64_t)iv * 60ULL) : 0ULL;
+    s_mod.next_auto_sec = schedule_next_auto(now, is_backoff);
     write_live_json(ctx, now, status);
     request_ui_refresh(ctx);
 }
 
 static void start_capture(const struct canopus_context_v1 *ctx, uint64_t now, int is_manual)
 {
-    int iv;
     if (s_mod.running) return;
-    if (!is_manual && !s_mod.is_wrist) {
-        iv = get_effective_interval_min();
-        s_mod.next_auto_sec = (iv > 0) ? (now + (uint64_t)iv * 60ULL) : 0ULL;
-        write_live_json(ctx, now, "skip_off_wrist");
-        request_ui_refresh(ctx);
-        return;
+    if (!is_manual) {
+        if (s_mod.is_charging) {
+            s_mod.next_auto_sec = schedule_next_auto(now, 0);
+            write_live_json(ctx, now, "skip_charging");
+            request_ui_refresh(ctx);
+            return;
+        }
+        if (!s_mod.is_wrist) {
+            s_mod.next_auto_sec = schedule_next_auto(now, 0);
+            write_live_json(ctx, now, "skip_off_wrist");
+            request_ui_refresh(ctx);
+            return;
+        }
     }
 
     if (s_mod.ch_mode == 1 || s_mod.ch_mode == 12) {
@@ -1568,18 +1807,19 @@ static void start_capture(const struct canopus_context_v1 *ctx, uint64_t now, in
         s_mod.fd_ppg2 = nuttx_open(DEV_PPG2, NUTTX_O_RDONLY | NUTTX_O_NONBLOCK | NUTTX_O_CLOEXEC, 0);
     }
     if (s_mod.fd_ppg1 < 0 && s_mod.fd_ppg2 < 0) {
-        if (!is_manual) {
-            s_mod.next_auto_sec = now + 60ULL;
-        }
         write_live_json(ctx, now, "ppg_open_err");
         request_ui_refresh(ctx);
         return;
     }
 
+    /* Open only the verified hrv_daemon sensor set on the LVGL UI thread.
+     * Avoid synchronous sensor_gyro0 / sensor_baro0 opens and display wake-lock
+     * calls inside LVGL callbacks, which can deadlock the UI thread on non-HRV builds. */
     s_mod.fd_acc  = nuttx_open(DEV_ACC,  NUTTX_O_RDONLY | NUTTX_O_NONBLOCK | NUTTX_O_CLOEXEC, 0);
-    s_mod.fd_gyro = nuttx_open(DEV_GYRO, NUTTX_O_RDONLY | NUTTX_O_NONBLOCK | NUTTX_O_CLOEXEC, 0);
+    s_mod.fd_gyro = -1;
     s_mod.fd_temp = nuttx_open(DEV_TEMP, NUTTX_O_RDONLY | NUTTX_O_NONBLOCK | NUTTX_O_CLOEXEC, 0);
-    s_mod.fd_baro = nuttx_open(DEV_BARO, NUTTX_O_RDONLY | NUTTX_O_NONBLOCK | NUTTX_O_CLOEXEC, 0);
+    s_mod.fd_baro = -1;
+    s_mod.fd_hr   = nuttx_open(DEV_HR,   NUTTX_O_RDONLY | NUTTX_O_NONBLOCK | NUTTX_O_CLOEXEC, 0);
     s_mod.has_temp = 0;
     s_mod.temp_c100 = 0;
     s_mod.temp_sum_c100 = 0LL;
@@ -1594,10 +1834,6 @@ static void start_capture(const struct canopus_context_v1 *ctx, uint64_t now, in
     s_mod.high_alt = 0;
     s_mod.confidence = 0;
     dsp_reset(&s_mod.dsp);
-
-    if (ctx != 0 && ctx->display != 0 && ctx->display->acquire_wake_lock != 0) {
-        s_mod.wake_lock_id = ctx->display->acquire_wake_lock(ctx, 1u);
-    }
 
     s_mod.running = 1;
     s_mod.is_manual = is_manual;
@@ -1774,9 +2010,17 @@ static void hrv_timer_cb(const struct canopus_context_v1 *ctx, int32_t timer_id,
     if (!s_mod.active) return;
 
     now = get_now_sec(ctx);
-    poll_event_topics();
+    (void)poll_event_topics();
 
     if (s_mod.running) {
+        if (!s_mod.is_manual && s_mod.is_charging) {
+            stop_capture(ctx, now, 0, "skip_charging", 0);
+            return;
+        }
+        if (!s_mod.is_manual && !s_mod.is_wrist) {
+            stop_capture(ctx, now, 0, "skip_off_wrist", 0);
+            return;
+        }
         drain_capture_sensors();
         if (now > s_mod.last_live_sec) {
             dsp_compute_metrics(&s_mod.dsp);
@@ -1785,14 +2029,169 @@ static void hrv_timer_cb(const struct canopus_context_v1 *ctx, int32_t timer_id,
             s_mod.last_live_sec = now;
             request_ui_refresh(ctx);
         }
-        if (now >= s_mod.start_sec && (now - s_mod.start_sec) >= (uint64_t)DURATION_SEC) {
-            stop_capture(ctx, now, 1, "done");
+        if (now >= s_mod.start_sec) {
+            int32_t elapsed = (int32_t)(now - s_mod.start_sec);
+            if (!s_mod.is_manual && elapsed >= FAILFAST_MIN_SEC && elapsed <= FAILFAST_MAX_SEC) {
+                int bad_motion = (s_mod.dsp.motion_rejected >= FAILFAST_MAX_MOT_REJ) ||
+                                 (s_mod.dsp.acc_max_milli >= FAILFAST_ACC_PEAK_MILLI);
+                int bad_signal = (s_mod.dsp.total_samples >= 200u && s_mod.dsp.rr_count < 4);
+                if (s_mod.dsp.rr_count < FAILFAST_MIN_BEATS && (bad_motion || bad_signal)) {
+                    stop_capture(ctx, now, 0, "abort_motion", 1);
+                    return;
+                }
+            }
+            if (s_mod.running && !s_mod.is_manual &&
+                (s_mod.is_sleeping || s_mod.sched_mode == 2) &&
+                elapsed >= SLEEP_EARLY_STOP_SEC) {
+                if (s_mod.dsp.rr_count >= SLEEP_EARLY_MIN_BEATS &&
+                    s_mod.dsp.valid_pairs >= SLEEP_EARLY_MIN_PAIRS &&
+                    s_mod.dsp.motion_rejected <= SLEEP_EARLY_MAX_MOT &&
+                    s_mod.dsp.outlier_rejected <= SLEEP_EARLY_MAX_OUT) {
+                    stop_capture(ctx, now, 1, "done_fast", 0);
+                    return;
+                }
+            }
+            if (s_mod.running && elapsed >= DURATION_SEC) {
+                stop_capture(ctx, now, 1, "done", 0);
+            }
         }
     } else {
         if (s_mod.next_auto_sec > 0ULL && now >= s_mod.next_auto_sec) {
-            start_capture(ctx, now, 0);
+            if (!nuttx_file_exists(HRV_KILL_PATH)) {
+                start_capture(ctx, now, 0);
+            }
         }
     }
+}
+
+static const char *current_live_status_tag(void)
+{
+    if (s_mod.running) return s_mod.is_manual ? "manual_run" : "auto_run";
+    return (s_mod.status_tag[0] != '\0') ? s_mod.status_tag : "idle";
+}
+
+static void apply_sched_mode(const struct canopus_context_v1 *ctx, uint64_t now, int mode)
+{
+    s_mod.sched_mode = mode;
+    s_mod.next_auto_sec = (mode != 0) ? align_next_slot(now, WALLCLOCK_SLOT_SEC, 60u) : 0ULL;
+    save_config(ctx);
+    write_live_json(ctx, now,
+                    s_mod.running ? (s_mod.is_manual ? "manual_run" : "auto_run")
+                                  : (s_mod.is_charging ? "skip_charging" : "idle"));
+}
+
+/* --- QuickApp (com.hrv.o65m) IPC poller & 1 Hz idle scheduler (LVGL timer) --- */
+static void on_qa_cmd_poll(void *t)
+{
+    char buf[32];
+    int fd, n;
+    uint64_t now;
+    uint32_t tick;
+    (void)t;
+    if (!s_mod.active || s_mod.ctx == 0) return;
+    if (hrv_builtin_daemon_active()) return;
+
+    s_mod.in_lv_timer = 1;
+    now = get_now_sec(s_mod.ctx);
+    tick = s_mod.qa_poll_ticks++;
+
+    ensure_event_topics_open();
+    {
+        int ev_changed = poll_event_topics();
+        if (!s_mod.cfg_loaded) {
+            s_mod.cfg_loaded = 1;
+            load_config(s_mod.ctx);
+            if (s_mod.sched_mode != 0 && s_mod.next_auto_sec == 0ULL && now > 0ULL) {
+                s_mod.next_auto_sec = align_next_slot(now, WALLCLOCK_SLOT_SEC, 60u);
+            }
+        }
+        if (ev_changed) {
+            if (s_mod.running && !s_mod.is_manual && s_mod.is_charging) {
+                stop_capture(s_mod.ctx, now, 0, "skip_charging", 0);
+            } else if (s_mod.running && !s_mod.is_manual && !s_mod.is_wrist) {
+                stop_capture(s_mod.ctx, now, 0, "skip_off_wrist", 0);
+            } else if (!s_mod.running) {
+                if (is_smart_mode(s_mod.sched_mode) && !s_mod.is_charging) {
+                    if ((ev_changed & 2) && s_mod.is_sleeping) {
+                        uint64_t sleep_due = align_next_slot(now, WALLCLOCK_SLOT_SEC, 60u);
+                        if (s_mod.next_auto_sec == 0ULL || s_mod.next_auto_sec > sleep_due) {
+                            s_mod.next_auto_sec = sleep_due;
+                        }
+                    } else if (ev_changed & 4) {
+                        s_mod.next_auto_sec = align_next_slot(now, WALLCLOCK_SLOT_SEC, 60u);
+                    }
+                }
+                write_live_json(s_mod.ctx, now, s_mod.is_charging ? "skip_charging" : "idle");
+                request_ui_refresh(s_mod.ctx);
+            }
+        }
+    }
+
+    if (!s_mod.qa_live_synced && (tick == 0u || (tick % 5u) == 0u)) {
+        write_live_json(s_mod.ctx, now, s_mod.is_charging ? "skip_charging" : current_live_status_tag());
+    }
+
+    fd = nuttx_open(QA_HRV_CMD_PATH, NUTTX_O_RDONLY, 0);
+    if (fd >= 0) {
+        n = nuttx_read(fd, buf, (uint32_t)(sizeof(buf) - 1u));
+        nuttx_close(fd);
+        nuttx_unlink(QA_HRV_CMD_PATH);
+        if (n > 0) {
+            buf[n] = '\0';
+            while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r' || buf[n - 1] == ' ')) {
+                buf[--n] = '\0';
+            }
+            if (n > 0) {
+                if (str_eq_prefix(buf, "start")) {
+                    if (!s_mod.running) start_capture(s_mod.ctx, now, 1);
+                } else if (str_eq_prefix(buf, "stop")) {
+                    if (s_mod.running) stop_capture(s_mod.ctx, now, 0, "stopped", 0);
+                } else if (str_eq_prefix(buf, "ch:12")) {
+                    s_mod.ch_mode = 12; save_config(s_mod.ctx);
+                    write_live_json(s_mod.ctx, now, current_live_status_tag());
+                } else if (str_eq_prefix(buf, "ch:1")) {
+                    s_mod.ch_mode = 1; save_config(s_mod.ctx);
+                    write_live_json(s_mod.ctx, now, current_live_status_tag());
+                } else if (str_eq_prefix(buf, "ch:2")) {
+                    s_mod.ch_mode = 2; save_config(s_mod.ctx);
+                    write_live_json(s_mod.ctx, now, current_live_status_tag());
+                } else if (str_eq_prefix(buf, "mode:smart") || str_eq_prefix(buf, "mode:std")) {
+                    apply_sched_mode(s_mod.ctx, now, 1);
+                } else if (str_eq_prefix(buf, "mode:high")) {
+                    apply_sched_mode(s_mod.ctx, now, 2);
+                } else if (str_eq_prefix(buf, "mode:eco")) {
+                    apply_sched_mode(s_mod.ctx, now, 3);
+                } else if (str_eq_prefix(buf, "mode:off")) {
+                    apply_sched_mode(s_mod.ctx, now, 0);
+                } else if (str_eq_prefix(buf, "mode:15")) {
+                    apply_sched_mode(s_mod.ctx, now, 15);
+                } else if (str_eq_prefix(buf, "mode:30")) {
+                    apply_sched_mode(s_mod.ctx, now, 30);
+                } else if (str_eq_prefix(buf, "mode:5")) {
+                    apply_sched_mode(s_mod.ctx, now, 5);
+                }
+                request_ui_refresh(s_mod.ctx);
+            }
+        }
+    }
+
+    /* Drive scheduled auto-measurements when idle (200 ms lv_timer is active only during captures) */
+    if (!s_mod.running && s_mod.sched_mode != 0 && s_mod.next_auto_sec > 0ULL && now >= s_mod.next_auto_sec) {
+        if (!nuttx_file_exists(HRV_KILL_PATH)) {
+            start_capture(s_mod.ctx, now, 0);
+        }
+    }
+
+    s_mod.in_lv_timer = 0;
+}
+
+static void on_qa_cmd_canopus_timer(const struct canopus_context_v1 *ctx,
+                                    int32_t timer_id, void *user_data)
+{
+    (void)ctx;
+    (void)timer_id;
+    (void)user_data;
+    on_qa_cmd_poll(0);
 }
 
 /* --- CanopusConnect remote command handler --- */
@@ -1813,7 +2212,7 @@ static void on_connect_msg(const struct canopus_context_v1 *ctx, uint32_t kind,
     if (str_eq_prefix(cmd, "start")) {
         start_capture(ctx, now, 1);
     } else if (str_eq_prefix(cmd, "stop")) {
-        if (s_mod.running) stop_capture(ctx, now, 0, "stopped");
+        if (s_mod.running) stop_capture(ctx, now, 0, "stopped", 0);
     } else if (str_eq_prefix(cmd, "ch:12")) {
         s_mod.ch_mode = 12;
         save_config(ctx);
@@ -1829,29 +2228,26 @@ static void on_connect_msg(const struct canopus_context_v1 *ctx, uint32_t kind,
         save_config(ctx);
         write_live_json(ctx, now, s_mod.running ? "manual_run" : "idle");
         request_ui_refresh(ctx);
-    } else if (str_eq_prefix(cmd, "mode:smart")) {
-        s_mod.sched_mode = 1;
-        s_mod.next_auto_sec = now + (uint64_t)get_effective_interval_min() * 60ULL;
-        save_config(ctx);
-        write_live_json(ctx, now, "idle");
+    } else if (str_eq_prefix(cmd, "mode:smart") || str_eq_prefix(cmd, "mode:std")) {
+        apply_sched_mode(ctx, now, 1);
+        request_ui_refresh(ctx);
+    } else if (str_eq_prefix(cmd, "mode:high")) {
+        apply_sched_mode(ctx, now, 2);
+        request_ui_refresh(ctx);
+    } else if (str_eq_prefix(cmd, "mode:eco")) {
+        apply_sched_mode(ctx, now, 3);
         request_ui_refresh(ctx);
     } else if (str_eq_prefix(cmd, "mode:off")) {
-        s_mod.sched_mode = 0;
-        s_mod.next_auto_sec = 0ULL;
-        save_config(ctx);
-        write_live_json(ctx, now, "idle");
+        apply_sched_mode(ctx, now, 0);
         request_ui_refresh(ctx);
     } else if (str_eq_prefix(cmd, "mode:15")) {
-        s_mod.sched_mode = 15;
-        s_mod.next_auto_sec = now + 900ULL;
-        save_config(ctx);
-        write_live_json(ctx, now, "idle");
+        apply_sched_mode(ctx, now, 15);
         request_ui_refresh(ctx);
     } else if (str_eq_prefix(cmd, "mode:30")) {
-        s_mod.sched_mode = 30;
-        s_mod.next_auto_sec = now + 1800ULL;
-        save_config(ctx);
-        write_live_json(ctx, now, "idle");
+        apply_sched_mode(ctx, now, 30);
+        request_ui_refresh(ctx);
+    } else if (str_eq_prefix(cmd, "mode:5")) {
+        apply_sched_mode(ctx, now, 5);
         request_ui_refresh(ctx);
     } else if (str_eq_prefix(cmd, "reset_base")) {
         reset_personal_baseline(ctx);
@@ -1889,23 +2285,46 @@ static const char *channel_label(int ch)
     return "双路融合 (1+2)";
 }
 
+static const char *sched_mode_detail(int mode)
+{
+    if (mode == 1) return "标准 · 睡20m/醒30m";
+    if (mode == 2) return "激进 · 睡10m/醒20m";
+    if (mode == 3) return "温和 · 睡30m/醒60m";
+    if (mode == 5) return "定时 · 每5分钟";
+    if (mode == 15) return "定时 · 每15分钟";
+    if (mode == 30) return "定时 · 每30分钟";
+    return "已关闭 (仅手动)";
+}
+
+static char s_ui_st_val[40];
+static char s_ui_rdy_val[48];
+static char s_ui_hrv_val[48];
+static char s_ui_hr_val[56];
+static char s_ui_env_val[64];
+
 static int32_t render_main_route(const struct canopus_context_v1 *ctx,
                                  struct canopus_ui_tree_v1 *tree)
 {
-    char st_val[40];
-    char rdy_val[48];
-    char hrv_val[48];
-    char hr_val[56];
-    char env_val[64];
+    char *st_val = s_ui_st_val;
+    char *rdy_val = s_ui_rdy_val;
+    char *hrv_val = s_ui_hrv_val;
+    char *hr_val = s_ui_hr_val;
+    char *env_val = s_ui_env_val;
     struct sbuf_s b;
     int32_t rc;
     uint64_t now = get_now_sec(ctx);
 
-    sb_init(&b, st_val, (uint32_t)sizeof(st_val));
+    sb_init(&b, st_val, (uint32_t)sizeof(s_ui_st_val));
     if (s_mod.running) {
         int32_t el = (now >= s_mod.start_sec) ? (int32_t)(now - s_mod.start_sec) : 0;
         if (el > DURATION_SEC) el = DURATION_SEC;
         sb_str(&b, "采集中 "); sb_i32(&b, el); sb_str(&b, "/60s");
+    } else if (s_mod.is_charging || str_eq_prefix(s_mod.status_tag, "skip_charging")) {
+        sb_str(&b, "充电中 · 已暂停");
+    } else if (str_eq_prefix(s_mod.status_tag, "done_low_quality")) {
+        sb_str(&b, "信号不足 · 未入历史");
+    } else if (str_eq_prefix(s_mod.status_tag, "hist_write_err")) {
+        sb_str(&b, "历史写入失败");
     } else if (str_eq_prefix(s_mod.status_tag, "done")) {
         sb_str(&b, "测量完成");
     } else if (str_eq_prefix(s_mod.status_tag, "skip_off_wrist")) {
@@ -1916,7 +2335,7 @@ static int32_t render_main_route(const struct canopus_context_v1 *ctx,
         sb_str(&b, "待机就绪");
     }
 
-    sb_init(&b, rdy_val, (uint32_t)sizeof(rdy_val));
+    sb_init(&b, rdy_val, (uint32_t)sizeof(s_ui_rdy_val));
     if (s_mod.has_readiness) {
         sb_i32(&b, s_mod.readiness); sb_str(&b, " 分 · 置信 ");
         sb_i32(&b, s_mod.confidence); sb_ch(&b, '%');
@@ -1926,7 +2345,7 @@ static int32_t render_main_route(const struct canopus_context_v1 *ctx,
         sb_str(&b, "-- 分");
     }
 
-    sb_init(&b, hrv_val, (uint32_t)sizeof(hrv_val));
+    sb_init(&b, hrv_val, (uint32_t)sizeof(s_ui_hrv_val));
     if (s_mod.dsp.has_metrics) {
         sb_d1(&b, s_mod.dsp.rmssd_d10); sb_str(&b, " / "); sb_d1(&b, s_mod.dsp.sdnn_d10); sb_str(&b, " ms");
     } else if (s_mod.has_last_result) {
@@ -1935,7 +2354,7 @@ static int32_t render_main_route(const struct canopus_context_v1 *ctx,
         sb_str(&b, "-- / -- ms");
     }
 
-    sb_init(&b, hr_val, (uint32_t)sizeof(hr_val));
+    sb_init(&b, hr_val, (uint32_t)sizeof(s_ui_hr_val));
     if (s_mod.dsp.has_metrics) {
         sb_d1(&b, s_mod.dsp.bpm_d10); sb_str(&b, " bpm");
         if (s_mod.dsp.has_resp) {
@@ -1956,7 +2375,7 @@ static int32_t render_main_route(const struct canopus_context_v1 *ctx,
         sb_str(&b, "-- bpm");
     }
 
-    sb_init(&b, env_val, (uint32_t)sizeof(env_val));
+    sb_init(&b, env_val, (uint32_t)sizeof(s_ui_env_val));
     if (s_mod.has_temp) {
         sb_d2(&b, s_mod.temp_c100); sb_str(&b, "C");
         if (s_mod.has_temp_delta) {
@@ -1994,9 +2413,10 @@ static int32_t render_main_route(const struct canopus_context_v1 *ctx,
                        EV_START_STOP);
     }
     if (rc == CANOPUS_UI_OK) {
+        const char *sd = sched_mode_detail(s_mod.sched_mode);
         struct canopus_ui_switch_row_props_v1 sw = {
             sizeof(sw), "智能定时", str_len("智能定时"),
-            "睡眠 5m / 清醒 15m", str_len("睡眠 5m / 清醒 15m"),
+            sd, str_len(sd),
             EV_SCHED_TOGGLE, (s_mod.sched_mode != 0) ? 1u : 0u, 1u
         };
         rc = ctx->ui->switch_row(tree, 22u, &sw);
@@ -2011,38 +2431,46 @@ static int32_t render_main_route(const struct canopus_context_v1 *ctx,
     return rc;
 }
 
+static char s_ui_det_env[48];
+static char s_ui_det_beat[48];
+static char s_ui_det_rej[56];
+static char s_ui_det_acc[56];
+static char s_ui_det_base[64];
+static char s_ui_det_lbl[16];
+static char s_ui_det_val[48];
+
 static int32_t render_detail_route(const struct canopus_context_v1 *ctx,
                                    struct canopus_ui_tree_v1 *tree)
 {
-    char env_str[48];
-    char beat_str[48];
-    char rej_str[56];
-    char acc_str[56];
-    char base_str[64];
+    char *env_str = s_ui_det_env;
+    char *beat_str = s_ui_det_beat;
+    char *rej_str = s_ui_det_rej;
+    char *acc_str = s_ui_det_acc;
+    char *base_str = s_ui_det_base;
     struct sbuf_s b;
     int32_t rc;
     uint32_t i;
 
-    sb_init(&b, env_str, (uint32_t)sizeof(env_str));
+    sb_init(&b, env_str, (uint32_t)sizeof(s_ui_det_env));
     sb_str(&b, "a1="); sb_i32(&b, s_mod.dsp.ch1.env_q8 >> 8);
     sb_str(&b, " a2="); sb_i32(&b, s_mod.dsp.ch2.env_q8 >> 8);
     sb_str(&b, " s="); sb_i32(&b, s_mod.dsp.ch2_sign);
 
-    sb_init(&b, beat_str, (uint32_t)sizeof(beat_str));
+    sb_init(&b, beat_str, (uint32_t)sizeof(s_ui_det_beat));
     sb_str(&b, "beats="); sb_i32(&b, s_mod.dsp.rr_count);
     sb_str(&b, " pairs="); sb_i32(&b, s_mod.dsp.valid_pairs);
 
-    sb_init(&b, rej_str, (uint32_t)sizeof(rej_str));
+    sb_init(&b, rej_str, (uint32_t)sizeof(s_ui_det_rej));
     sb_str(&b, "mot="); sb_u32(&b, s_mod.dsp.motion_rejected);
     sb_str(&b, " gyr="); sb_u32(&b, s_mod.dsp.gyro_rejected);
     sb_str(&b, " out="); sb_u32(&b, s_mod.dsp.outlier_rejected);
 
-    sb_init(&b, acc_str, (uint32_t)sizeof(acc_str));
+    sb_init(&b, acc_str, (uint32_t)sizeof(s_ui_det_acc));
     sb_d2(&b, (s_mod.dsp.acc_max_milli + 5) / 10);
     sb_str(&b, " m/s2 · "); sb_i32(&b, s_mod.dsp.gyro_max_mrad);
     sb_str(&b, " mrad/s");
 
-    sb_init(&b, base_str, (uint32_t)sizeof(base_str));
+    sb_init(&b, base_str, (uint32_t)sizeof(s_ui_det_base));
     if (s_mod.base_n > 0) {
         sb_str(&b, "n="); sb_i32(&b, s_mod.base_n);
         sb_str(&b, " R="); sb_d1(&b, s_mod.base_rmssd_d10);
@@ -2076,11 +2504,11 @@ static int32_t render_detail_route(const struct canopus_context_v1 *ctx,
         rc = ctx->ui->text(tree, 41u, &empty);
     } else {
         for (i = 0u; i < s_mod.hist_count && i < 3u && rc == CANOPUS_UI_OK; i++) {
-            char lbl[16];
-            char val[48];
-            sb_init(&b, lbl, (uint32_t)sizeof(lbl));
+            char *lbl = s_ui_det_lbl;
+            char *val = s_ui_det_val;
+            sb_init(&b, lbl, (uint32_t)sizeof(s_ui_det_lbl));
             sb_str(&b, "记录 #"); sb_u32(&b, i + 1u);
-            sb_init(&b, val, (uint32_t)sizeof(val));
+            sb_init(&b, val, (uint32_t)sizeof(s_ui_det_val));
             if (s_mod.hist[i].readiness >= 0) {
                 sb_i32(&b, s_mod.hist[i].readiness); sb_str(&b, "分 · ");
             }
@@ -2141,6 +2569,26 @@ static int32_t ui_on_open(const struct canopus_context_v1 *ctx,
     return render_ui(ctx, ui);
 }
 
+static void hrv_cancel_ui_cooldown(void)
+{
+    s_mod.last_ui_ev_ms = 0u;
+}
+
+static int hrv_ui_debounced(const struct canopus_context_v1 *ctx)
+{
+    uint64_t now_ms = 0u;
+    if (ctx != 0 && ctx->time != 0 && ctx->time->monotonic_ms != 0) {
+        now_ms = ctx->time->monotonic_ms(ctx);
+    }
+    if (now_ms != 0u && s_mod.last_ui_ev_ms != 0u &&
+        now_ms >= s_mod.last_ui_ev_ms &&
+        (now_ms - s_mod.last_ui_ev_ms) < 250u) {
+        return 1;
+    }
+    s_mod.last_ui_ev_ms = now_ms;
+    return 0;
+}
+
 static int32_t ui_on_event(const struct canopus_context_v1 *ctx,
                            struct canopus_ui_context_v1 *ui,
                            const struct canopus_ui_event_v1 *event, void *user_data)
@@ -2151,32 +2599,28 @@ static int32_t ui_on_event(const struct canopus_context_v1 *ctx,
         event->type != CANOPUS_UI_EVENT_VALUE_CHANGED) {
         return CANOPUS_UI_OK;
     }
+    if (hrv_ui_debounced(ctx)) {
+        return CANOPUS_UI_OK;
+    }
 
     s_mod.ui_ctx = ui;
     now = get_now_sec(ctx);
+    s_mod.in_ui_event = 1;
 
     switch (event->event_id) {
     case EV_START_STOP:
-        if (s_mod.running) stop_capture(ctx, now, 0, "stopped");
+        if (s_mod.running) stop_capture(ctx, now, 0, "stopped", 0);
         else               start_capture(ctx, now, 1);
         break;
     case EV_SCHED_TOGGLE:
-        if (s_mod.sched_mode == 0) {
-            s_mod.sched_mode = 1;
-            s_mod.next_auto_sec = now + (uint64_t)get_effective_interval_min() * 60ULL;
-        } else {
-            s_mod.sched_mode = 0;
-            s_mod.next_auto_sec = 0ULL;
-        }
-        save_config(ctx);
-        write_live_json(ctx, now, s_mod.running ? "manual_run" : "idle");
+        apply_sched_mode(ctx, now, (s_mod.sched_mode == 0) ? 1 : 0);
         break;
     case EV_CH_CYCLE:
         if (s_mod.ch_mode == 12)      s_mod.ch_mode = 1;
         else if (s_mod.ch_mode == 1)  s_mod.ch_mode = 2;
         else                          s_mod.ch_mode = 12;
         save_config(ctx);
-        write_live_json(ctx, now, s_mod.running ? "manual_run" : "idle");
+        write_live_json(ctx, now, current_live_status_tag());
         break;
     case EV_DETAIL:
         s_mod.route = ROUTE_DETAIL;
@@ -2186,11 +2630,13 @@ static int32_t ui_on_event(const struct canopus_context_v1 *ctx,
         break;
     case EV_RESET_BASE:
         reset_personal_baseline(ctx);
-        write_live_json(ctx, now, s_mod.running ? "manual_run" : "idle");
+        write_live_json(ctx, now, current_live_status_tag());
         break;
     default:
+        s_mod.in_ui_event = 0;
         return CANOPUS_UI_ERR_ARGUMENT;
     }
+    s_mod.in_ui_event = 0;
     return render_ui(ctx, ui);
 }
 
@@ -2207,6 +2653,7 @@ static void ui_on_close(const struct canopus_context_v1 *ctx, void *user_data)
 {
     (void)ctx;
     (void)user_data;
+    hrv_cancel_ui_cooldown();
     s_mod.ui_open = 0;
     s_mod.ui_ctx = 0;
 }
@@ -2230,12 +2677,15 @@ static int32_t hrv_prepare(const struct canopus_context_v1 *ctx)
     zero_mem(&s_mod, (uint32_t)sizeof(s_mod));
     s_mod.ctx = ctx;
     s_mod.timer_id = -1;
+    s_mod.qa_cmd_timer_id = -1;
     s_mod.wake_lock_id = -1;
     s_mod.fd_offbody = -1;
+    s_mod.fd_wear_state = -1;
     s_mod.fd_sleep = -1;
     s_mod.fd_sleep_flag = -1;
     s_mod.fd_hr = -1;
     s_mod.fd_screen = -1;
+    s_mod.fd_battery = -1;
     s_mod.fd_ppg1 = -1;
     s_mod.fd_ppg2 = -1;
     s_mod.fd_acc = -1;
@@ -2262,6 +2712,24 @@ static int32_t hrv_activate(const struct canopus_context_v1 *ctx)
         (void)ctx->connect->listen(ctx, on_connect_msg, 0);
     }
     s_mod.active = 1;
+    s_mod.qa_live_synced = 0;
+    s_mod.qa_poll_ticks = 0u;
+    if (s_mod.qa_cmd_timer_id < 0 && s_mod.qa_cmd_timer == 0) {
+        if (ctx != 0 && ctx->time != 0 &&
+            ctx->time->timer_create != 0 && ctx->time->timer_start != 0) {
+            int32_t tid = ctx->time->timer_create(ctx, 1000u, 1, on_qa_cmd_canopus_timer, 0);
+            if (tid >= 0) {
+                if (ctx->time->timer_start(ctx, tid) == 0) {
+                    s_mod.qa_cmd_timer_id = tid;
+                } else if (ctx->time->timer_destroy != 0) {
+                    (void)ctx->time->timer_destroy(ctx, tid);
+                }
+            }
+        }
+        if (s_mod.qa_cmd_timer_id < 0) {
+            s_mod.qa_cmd_timer = lv_timer_start_ms(on_qa_cmd_poll, 1000u);
+        }
+    }
     return 0;
 }
 
@@ -2270,6 +2738,16 @@ static int32_t hrv_deactivate(const struct canopus_context_v1 *ctx)
     uint64_t now = get_now_sec(ctx);
     s_mod.active = 0;
 
+    hrv_cancel_ui_cooldown();
+    if (s_mod.qa_cmd_timer_id >= 0 && ctx != 0 && ctx->time != 0) {
+        if (ctx->time->timer_stop != 0)    (void)ctx->time->timer_stop(ctx, s_mod.qa_cmd_timer_id);
+        if (ctx->time->timer_destroy != 0) (void)ctx->time->timer_destroy(ctx, s_mod.qa_cmd_timer_id);
+        s_mod.qa_cmd_timer_id = -1;
+    }
+    if (s_mod.qa_cmd_timer != 0) {
+        lv_timer_stop_and_del(s_mod.qa_cmd_timer);
+        s_mod.qa_cmd_timer = 0;
+    }
     if (s_mod.lv_timer != 0) {
         lv_timer_stop_and_del(s_mod.lv_timer);
         s_mod.lv_timer = 0;
@@ -2281,16 +2759,19 @@ static int32_t hrv_deactivate(const struct canopus_context_v1 *ctx)
     }
 
     if (s_mod.running) {
-        stop_capture(ctx, now, 0, "stopped");
+        stop_capture(ctx, now, 0, "stopped", 0);
     } else {
         release_wake_lock(ctx);
     }
 
     nuttx_close(s_mod.fd_offbody);    s_mod.fd_offbody = -1;
+    nuttx_close(s_mod.fd_wear_state); s_mod.fd_wear_state = -1;
     nuttx_close(s_mod.fd_sleep);      s_mod.fd_sleep = -1;
     nuttx_close(s_mod.fd_sleep_flag); s_mod.fd_sleep_flag = -1;
     nuttx_close(s_mod.fd_hr);         s_mod.fd_hr = -1;
     nuttx_close(s_mod.fd_screen);     s_mod.fd_screen = -1;
+    nuttx_close(s_mod.fd_battery);    s_mod.fd_battery = -1;
+    s_mod.events_opened = 0;
 
     if (ctx != 0 && ctx->connect != 0 && ctx->connect->listen != 0) {
         (void)ctx->connect->listen(ctx, 0, 0);

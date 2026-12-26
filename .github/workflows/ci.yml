@@ -54,3 +54,21 @@ jobs:
 
       - name: Templates and Rust modules
         run: cargo build -p canopus-cli && target/debug/canopus doctor && CANOPUS_CI_ONLY=gate_5 sh scripts/ci.sh
+
+  o65m-validation:
+    name: o65m Supervisor & Target Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Run supervisor host unit tests
+        run: make -C tests/host CC=gcc test-supervisor
+
+      - name: Validate o65m target metadata, symbols, header sync, and i18n pack
+        run: python3 scripts/validate_o65m_target.py
+
