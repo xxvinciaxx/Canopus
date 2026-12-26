@@ -18,18 +18,18 @@
   "prototype_hypothesis": "AON Sensor Hub (vela_sensor.bin) drives GoodixHeartRate and publishes uORB topics over rpmsg to AP (/dev/uorb/sensor_ppgq0, sensor_hbeat0, sensor_hrate0).",
   "callsite_evidence": [
     "orb_metadata sensor_ppgq @ 0x612130B0: o_size=40 (0x28), o_cb=0x608D32BD; layout verified from sensor_ppgq_cb @ 0x608D32BC: +0x00 u64 timestamp_us, +0x08 u32 ppg1..ppg4, +0x18 u32 current, +0x1C u16 gain1..gain4.",
-    "orb_metadata sensor_hbeat @ 0x61212BC8: o_size=16 (0x10), o_cb=0x608D2E79 (+0x00 u64 timestamp_us, +0x08 f32 beat).",
+    "orb_metadata sensor_hbeat @ 0x61212BC8: o_size=16 (0x10), o_cb=0x608D2E79 (+0x00 u64 timestamp_us, +0x08 f32 beat; note: sensor_hbeat0 reports heart rate in times/min, not RR ms).",
     "orb_subscribe_multi @ 0x608D37B4 formats /dev/uorb/%s%d and opens with flags=0x401 (O_RDONLY|O_NONBLOCK); orb_copy @ 0x608D3868 reads raw sample.",
     "handle_ppg_topic0 @ 0x608F8584 and algo_heartrate_cb @ 0x60A545F4 verified by Thumb-2 disassembly."
   ],
   "control_flow_evidence": [
     "POSIX read() on /dev/uorb/sensor_ppgq0 returns 40-byte raw 4-channel GH3026 PPG frames with microsecond timestamps."
   ],
-  "ownership_analysis": "POSIX /dev/uorb/ read via ctx->fs requires no flash hook; hook targets remain restricted/PENDING.",
+  "ownership_analysis": "Native POSIX open/read/close on /dev/uorb/sensor_ppgq0 requires no flash hook; hook targets remain restricted/PENDING.",
   "unsafe_assumptions": [
     "uORB topic availability without an active stock HR/PPG subscriber depends on sensor_rpmsg activation or PPG topic subscription."
   ],
-  "recommended_probe": "Open /dev/uorb/sensor_ppgq0 via ctx->fs on physical o65m hardware and verify 40-byte sample reads.",
+  "recommended_probe": "Use native POSIX open/read/close on /dev/uorb/sensor_ppgq0 on physical o65m hardware to verify 40-byte sample reads (and note sensor_hbeat0 is heart rate in times/min, not RR ms).",
   "reviewers": [],
   "verdict": "STATIC_RECOVERED",
   "created": "2026-12-07T12:55:00Z",

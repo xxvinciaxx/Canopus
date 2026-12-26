@@ -5,8 +5,8 @@
   "name": "vibrator_run",
   "kind": "function",
   "instruction_set": "thumb",
-  "entry_address": "0x60f1cf34",
-  "callable_address": "0x60f1cf35",
+  "entry_address": "0x60f1d018",
+  "callable_address": "0x60f1d019",
   "prototype": "int(void *)",
   "calling_convention": "arm-aapcs",
   "proof": {
@@ -23,8 +23,8 @@
     "evidence_ids": [
       "EVID-STATIC-O65M-001"
     ],
-    "source": "Direct disassembly and WAMR/uORB/XREF verification of unpacked o65m 3.110.078 vela_ap.bin (base 0x605C0000)."
+    "source": "Direct Thumb-2 disassembly of unpacked o65m 3.110.078 vela_ap.bin (base 0x605C0000); literal pool xref 0x60f1d0bc -> \"miwear_vibrator_run\"; 109 BL callers. Supersedes misattributed 0x60f1cf34 (0 BL callers, async callback taking void**)."
   },
   "approval_state": "PENDING",
-  "notes": "miwear_vibrator_run verified via literal pool xref 0x60F1CFC8."
+  "notes": "miwear_vibrator_run(const void *params): takes 12-byte preset block (type 1..25 at +0, priority at +8), returns active vibration id from 0x61bd690c or -2/-3/-4/-5. Previous 0x60f1cf34 was the worker callback registered by 0x60f1d0d0 which dereferences *r0 (ldr r4, [r0]) and would fault if called directly with params."
 }

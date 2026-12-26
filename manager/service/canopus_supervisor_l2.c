@@ -17,6 +17,7 @@
 
 #define L2_OWNER_ACTIVE_MS 10u
 #define L2_OWNER_IDLE_MS 2000u
+#define L2_OWNER_DEEP_IDLE_MS 15000u
 #define L2_OWNER_IDLE_GRACE_TICKS 300u
 #define L2_BT_BURST_MS 2u
 #define L2_BT_ACTIVE_MS 10u
@@ -455,6 +456,15 @@ static int l2_owner_has_pending_work(void)
     return canopus_supervisor_has_active_bg_timers();
 }
 
+static int l2_owner_peer_connected(void)
+{
+#if CANOPUS_SUP_HAS_L2
+    return l2_peer_live();
+#else
+    return 0;
+#endif
+}
+
 static void l2_owner_tick(void *timer)
 {
     int busy;
@@ -478,7 +488,11 @@ static void l2_owner_tick(void *timer)
         s_owner_idle_ticks++;
         l2_owner_set_period(L2_OWNER_ACTIVE_MS);
     } else {
-        l2_owner_set_period(L2_OWNER_IDLE_MS);
+        /* Safe to widen only on the UI owner loop; cross-thread callers
+         * (NSH/BT) must never mutate the libuv timer heap directly. */
+        l2_owner_set_period(l2_owner_peer_connected()
+                                ? L2_OWNER_IDLE_MS
+                                : L2_OWNER_DEEP_IDLE_MS);
     }
 }
 
