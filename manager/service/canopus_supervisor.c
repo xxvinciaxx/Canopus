@@ -331,15 +331,104 @@ static void sup_handle_unstable(struct canopus_supervisor_v1 *sup, uint32_t slot
     sup->error_code = CANOPUS_SUP_ERR_UNSTABLE;
 }
 
-/* Loads and activates one enabled, installed module at boot. The start is
- * written to the registry before the module's code runs (see
- * CANOPUS_SUP_START_LIMIT). Returns 1 when the module is up, 0 when it was
- * quarantined instead of started, and a negative value when it failed. */
+static int sup_load_marker_path(char out[CANOPUS_SUP_LOAD_MARKER_PATH_MAX],
+                                const char *module_id)
+{
+    static const char prefix[] = CANOPUS_SUP_LOAD_MARKER_PREFIX;
+    static const char suffix[] = CANOPUS_SUP_LOAD_MARKER_SUFFIX;
+    uint32_t used = 0u;
+    uint32_t i;
+    if (out == 0 || module_id == 0 || module_id[0] == '\0') return -1;
+    for (i = 0u; prefix[i] != '\0'; i++) {
+        if (used + 1u >= CANOPUS_SUP_LOAD_MARKER_PATH_MAX) return -1;
+        out[used++] = prefix[i];
+    }
+    for (i = 0u; module_id[i] != '\0'; i++) {
+        if (i >= CANOPUS_SUP_MODULE_ID_MAX - 1u ||
+            used + 1u >= CANOPUS_SUP_LOAD_MARKER_PATH_MAX) return -1;
+        out[used++] = module_id[i];
+    }
+    for (i = 0u; suffix[i] != '\0'; i++) {
+        if (used + 1u >= CANOPUS_SUP_LOAD_MARKER_PATH_MAX) return -1;
+        out[used++] = suffix[i];
+    }
+    out[used] = '\0';
+    return 0;
+}
+
+static int sup_load_marker_supported(const struct canopus_sup_platform_v1 *pf)
+{
+    return pf != 0 && pf->file_open != 0 && pf->file_write != 0 &&
+           pf->file_close != 0 && pf->file_remove != 0;
+}
+
+static int sup_load_marker_exists(const struct canopus_supervisor_v1 *sup,
+                                  const char *path)
+{
+    const struct canopus_sup_platform_v1 *pf = sup->platform;
+    if (!sup_load_marker_supported(pf) || path == 0) return 0;
+    if (pf->file_stat != 0) {
+        struct canopus_fs_stat st;
+        return pf->file_stat(sup->platform_cookie, path, &st) == 0;
+    }
+    {
+        int fd = pf->file_open(sup->platform_cookie, path, CANOPUS_FS_READ);
+        if (fd < 0) return 0;
+        (void)pf->file_close(sup->platform_cookie, fd);
+        return 1;
+    }
+}
+
+static void sup_load_marker_write(struct canopus_supervisor_v1 *sup,
+                                  const char *path)
+{
+    const struct canopus_sup_platform_v1 *pf = sup->platform;
+    static const char body[] = "loading\n";
+    int fd;
+    if (!sup_load_marker_supported(pf) || path == 0) return;
+    fd = pf->file_open(sup->platform_cookie, path, CANOPUS_FS_WRITE);
+    if (fd < 0) return;
+    (void)pf->file_write(sup->platform_cookie, fd, body, (uint32_t)(sizeof(body) - 1u));
+    if (pf->file_sync != 0) (void)pf->file_sync(sup->platform_cookie, fd);
+    (void)pf->file_close(sup->platform_cookie, fd);
+}
+
+static void sup_load_marker_clear(struct canopus_supervisor_v1 *sup,
+                                  const char *path)
+{
+    const struct canopus_sup_platform_v1 *pf = sup->platform;
+    if (!sup_load_marker_supported(pf) || path == 0) return;
+    (void)pf->file_remove(sup->platform_cookie, path);
+}
+
+/* Loads and activates one enabled, installed module at boot. A per-module
+ * dirty breadcrumb is persisted before load_module/module_initialize runs and
+ * cleared immediately after it returns. If a previous boot hard-faulted
+ * mid-load, only that module is quarantined and healthy modules continue to
+ * load without tripping global safe mode. The start counter is also written
+ * to the registry before the module's code runs (see CANOPUS_SUP_START_LIMIT).
+ * Returns 1 when the module is up, 0 when it was quarantined instead of
+ * started, and a negative value when it failed. */
 static int sup_start_module(struct canopus_supervisor_v1 *sup, uint32_t slot)
 {
     struct canopus_sup_module_v1 *m = &sup->modules[slot];
     const struct canopus_sup_platform_v1 *pf = sup->platform;
+    char marker_path[CANOPUS_SUP_LOAD_MARKER_PATH_MAX];
+    int has_marker_path = sup_load_marker_supported(pf) &&
+                          sup_load_marker_path(marker_path, (const char *)m->module_id) == 0;
     int st;
+    int act_rc = CANOPUS_RESULT_COMPLETED;
+    if (has_marker_path && sup_load_marker_exists(sup, marker_path)) {
+        sup_load_marker_clear(sup, marker_path);
+        m->starts = 0u;
+        m->intent = CANOPUS_SUP_INTENT_DISABLED;
+        m->state = CANOPUS_STATE_FAILED;
+        m->activation_error = (uint32_t)CANOPUS_SUP_ERR_LOAD_CRASH;
+        sup->failing_module_id = slot + 1u;
+        sup->error_code = CANOPUS_SUP_ERR_LOAD_CRASH;
+        (void)canopus_supervisor_save_registry(sup);
+        return 0;
+    }
     if (m->starts >= CANOPUS_SUP_START_LIMIT) {
         sup_handle_unstable(sup, slot);
         if (m->intent != CANOPUS_SUP_INTENT_ENABLED) return 0;
@@ -352,8 +441,12 @@ static int sup_start_module(struct canopus_supervisor_v1 *sup, uint32_t slot)
         sup->error_code = CANOPUS_SUP_ERR_REGISTRY;
         return -1;
     }
+    if (has_marker_path) {
+        sup_load_marker_write(sup, marker_path);
+    }
     st = sup_load_slot(sup, slot);
     if (st < 0) {
+        if (has_marker_path) sup_load_marker_clear(sup, marker_path);
         m->starts = 0u;
         m->state = CANOPUS_STATE_FAILED;
         m->activation_error = (uint32_t)st;
@@ -363,8 +456,11 @@ static int sup_start_module(struct canopus_supervisor_v1 *sup, uint32_t slot)
         return -1;
     }
     m->state = (uint32_t)st;
-    if (st == CANOPUS_STATE_READY &&
-        sup_activate_module(sup, m) != CANOPUS_RESULT_COMPLETED) {
+    if (st == CANOPUS_STATE_READY) {
+        act_rc = (int)sup_activate_module(sup, m);
+    }
+    if (has_marker_path) sup_load_marker_clear(sup, marker_path);
+    if (act_rc != (int)CANOPUS_RESULT_COMPLETED) {
         return -1;
     }
     if (pf->monotonic_ms == 0) {
@@ -427,6 +523,7 @@ void canopus_supervisor_boot_notify(struct canopus_supervisor_v1 *sup)
             const struct canopus_sup_module_v1 *module = &sup->modules[i];
             if (module->state != 0u &&
                 ((int32_t)module->activation_error == CANOPUS_SUP_ERR_UNSTABLE ||
+                 (int32_t)module->activation_error == CANOPUS_SUP_ERR_LOAD_CRASH ||
                  (int32_t)module->activation_error == CANOPUS_SUP_ERR_UPDATE_FALLBACK)) {
                 if (recovered == 0) recovered = module;
                 count++;
@@ -436,6 +533,8 @@ void canopus_supervisor_boot_notify(struct canopus_supervisor_v1 *sup)
             title = "Canopus 模块恢复";
             canopus_text_writer_append(&text, (const char *)recovered->module_id);
             canopus_text_writer_append(&text, count > 1u ? " 等模块已自动停用或回退，" :
+                (int32_t)recovered->activation_error == CANOPUS_SUP_ERR_LOAD_CRASH
+                    ? " 上次加载崩溃已隔离停用，" :
                 (int32_t)recovered->activation_error == CANOPUS_SUP_ERR_UNSTABLE
                     ? " 因连续启动失败已停用，" : " 已自动回退到旧版本，");
             canopus_text_writer_append(&text, "仍已安装，请打开管理器查看。");
@@ -749,6 +848,7 @@ static uint32_t sup_dispatch(struct canopus_supervisor_v1 *sup, uint32_t op,
             sup->modules[slot].state = CANOPUS_STATE_ENABLED;
             sup->modules[slot].starts = 0u;
             if ((int32_t)sup->modules[slot].activation_error == CANOPUS_SUP_ERR_UNSTABLE ||
+                (int32_t)sup->modules[slot].activation_error == CANOPUS_SUP_ERR_LOAD_CRASH ||
                 (int32_t)sup->modules[slot].activation_error == CANOPUS_SUP_ERR_UPDATE_FALLBACK) {
                 sup->modules[slot].activation_error = 0u;
             }

@@ -120,6 +120,7 @@ enum canopus_sup_error {
     CANOPUS_SUP_ERR_UNSTABLE = -25,    /* module never stayed up through consecutive boots; disabled */
     CANOPUS_SUP_ERR_LAUNCHER = -26,    /* a launcher entry could not be registered with the firmware */
     CANOPUS_SUP_ERR_NOT_SAFE_MODE = -27, /* EXIT_SAFE_MODE outside safe mode */
+    CANOPUS_SUP_ERR_LOAD_CRASH = -28,    /* dirty per-module load breadcrumb found; quarantined */
     /* Exact-target installer diagnostics. These stay in the CPS1 status record
      * so a constrained watchface can surface a deterministic failing stage. */
     CANOPUS_SUP_ERR_STAGE_PATH = -101,
@@ -196,6 +197,14 @@ enum canopus_safe_exit_action {
  * disabled with CANOPUS_SUP_ERR_UNSTABLE. */
 #define CANOPUS_SUP_START_LIMIT 2u
 #define CANOPUS_SUP_STABLE_MS   30000u
+
+/* Per-module mid-load crash breadcrumb. Written and synced immediately before
+ * invoking a module's load_module/module_initialize and removed immediately
+ * after it returns. If found on the next boot, only that module is quarantined
+ * so healthy modules keep loading without tripping global safe mode. */
+#define CANOPUS_SUP_LOAD_MARKER_PREFIX "/data/canopus/load."
+#define CANOPUS_SUP_LOAD_MARKER_SUFFIX ".dirty"
+#define CANOPUS_SUP_LOAD_MARKER_PATH_MAX 64u
 
 /* CAN-P0-003: maximum length of a staged-object token. INSTALL never
  * accepts an arbitrary path; only a bounded basename token is allowed. */

@@ -11,13 +11,13 @@
   "calling_convention": "arm-aapcs",
   "proof": {
     "static": "recovered",
-    "device": "not_probed",
+    "device": "proven",
     "evidence_ids": [
       "EVID-STATIC-O65M-001"
     ]
   },
   "policy": "restricted",
-  "status": "STATIC_RECOVERED",
+  "status": "DEVICE_PROVEN",
   "provenance": {
     "firmware_sha256": "5854008a0df5e2d2a04e0dc1187403bcbf56c7b0254d6c5d589cbb311457f400",
     "evidence_ids": [
@@ -26,5 +26,5 @@
     "source": "Direct disassembly and WAMR/uORB/XREF verification of unpacked o65m 3.110.078 vela_ap.bin (base 0x605C0000)."
   },
   "approval_state": "PENDING",
-  "notes": "SAR V2 TRANS L2 receive callback verified via decrypt-failed xref 0x61044710."
+  "notes": "SAR V2 TRANS L2 receive callback verified via decrypt-failed xref 0x61044710. Live-proven on o65m FW 3.110.078: CANOPUS-O65M-BRINGUP.md \u00a74.2 (AstroBox connected over Bluetooth L2 0x43, recognized Supervisor, and read module list)."
 }

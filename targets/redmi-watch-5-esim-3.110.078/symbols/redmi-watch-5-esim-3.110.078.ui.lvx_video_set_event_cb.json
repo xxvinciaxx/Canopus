@@ -11,7 +11,7 @@
   "calling_convention": "arm-aapcs",
   "proof": {
     "static": "recovered",
-    "device": "verified",
+    "device": "proven",
     "evidence_ids": [
       "EVID-STATIC-O65M-001"
     ]
@@ -26,5 +26,5 @@
     "source": "Direct disassembly and runtime verification of unpacked o65m 3.110.078 vela_ap.bin (base 0x605C0000)."
   },
   "approval_state": "PENDING",
-  "notes": "LVGL v9 lvx_video event callback registration."
+  "notes": "LVGL v9 lvx_video event callback registration. (Schema enum normalized from legacy 'verified' to 'proven'.)"
 }

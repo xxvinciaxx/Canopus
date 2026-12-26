@@ -701,6 +701,211 @@ TEST(rollback_all_asks_modules_with_an_older_generation_to_go_back)
     CHECK_EQ(boot.modules[0].version, 1u);
 }
 
+/* ---- per-module crash-breadcrumb isolation ---- */
+
+struct mock_marker_fs {
+    char paths[4][CANOPUS_SUP_LOAD_MARKER_PATH_MAX];
+    int used[4];
+    int writes[4];
+    int removes[4];
+    int syncs;
+};
+
+static struct mock_marker_fs g_marker_fs;
+static int g_alpha_loads;
+static int g_beta_loads;
+static int g_beta_saw_marker_during_load;
+static int g_alpha_active_calls;
+static int g_beta_active_calls;
+
+static int marker_find(const char *path)
+{
+    int i;
+    for (i = 0; i < 4; i++) {
+        if (g_marker_fs.used[i] && strcmp(g_marker_fs.paths[i], path) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static int marker_open(void *cookie, const char *path, uint32_t flags)
+{
+    int idx;
+    (void)cookie;
+    idx = marker_find(path);
+    if ((flags & CANOPUS_FS_WRITE) == 0u) {
+        return idx >= 0 ? idx + 10 : -2;
+    }
+    if (idx < 0) {
+        int i;
+        for (i = 0; i < 4; i++) {
+            if (!g_marker_fs.used[i]) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx < 0) return -12;
+        strncpy(g_marker_fs.paths[idx], path, CANOPUS_SUP_LOAD_MARKER_PATH_MAX - 1u);
+        g_marker_fs.paths[idx][CANOPUS_SUP_LOAD_MARKER_PATH_MAX - 1u] = '\0';
+        g_marker_fs.used[idx] = 1;
+    }
+    return idx + 10;
+}
+
+static int32_t marker_write(void *cookie, int fd, const void *buf, uint32_t size)
+{
+    int idx = fd - 10;
+    (void)cookie;
+    (void)buf;
+    if (idx < 0 || idx >= 4) return -1;
+    g_marker_fs.writes[idx]++;
+    return (int32_t)size;
+}
+
+static int marker_sync(void *cookie, int fd)
+{
+    (void)cookie;
+    (void)fd;
+    g_marker_fs.syncs++;
+    return 0;
+}
+
+static int marker_close(void *cookie, int fd)
+{
+    (void)cookie;
+    (void)fd;
+    return 0;
+}
+
+static int marker_remove(void *cookie, const char *path)
+{
+    int idx;
+    (void)cookie;
+    idx = marker_find(path);
+    if (idx < 0) return -2;
+    g_marker_fs.used[idx] = 0;
+    g_marker_fs.removes[idx]++;
+    return 0;
+}
+
+static int marker_stat(void *cookie, const char *path, void *out_stat)
+{
+    struct canopus_fs_stat *st = (struct canopus_fs_stat *)out_stat;
+    (void)cookie;
+    if (marker_find(path) < 0) return -2;
+    if (st != 0) {
+        memset(st, 0, sizeof(*st));
+        st->size = 8u;
+    }
+    return 0;
+}
+
+static int32_t mock_alpha_activate(const struct canopus_context_v1 *ctx)
+{
+    (void)ctx;
+    g_alpha_active_calls++;
+    return 0;
+}
+
+static int32_t mock_beta_activate(const struct canopus_context_v1 *ctx)
+{
+    (void)ctx;
+    g_beta_active_calls++;
+    return 0;
+}
+
+static const struct canopus_module_descriptor_v1 g_alpha_desc = {
+    .struct_size = sizeof(g_alpha_desc),
+    .activate = mock_alpha_activate,
+};
+static const struct canopus_module_descriptor_v1 g_beta_desc = {
+    .struct_size = sizeof(g_beta_desc),
+    .activate = mock_beta_activate,
+};
+
+static int marker_load_module(void *cookie, uint32_t index, const char *name,
+                              uint32_t lifecycle_class)
+{
+    (void)cookie;
+    (void)index;
+    (void)lifecycle_class;
+    if (strcmp(name, "mod.alpha") == 0) {
+        g_alpha_loads++;
+        g_sup->modules[index].descriptor = &g_alpha_desc;
+        return CANOPUS_STATE_READY;
+    }
+    if (strcmp(name, "mod.beta") == 0) {
+        g_beta_loads++;
+        g_beta_saw_marker_during_load =
+            marker_find("/data/canopus/load.mod.beta.dirty") >= 0;
+        g_sup->modules[index].descriptor = &g_beta_desc;
+        return CANOPUS_STATE_READY;
+    }
+    return -1;
+}
+
+TEST(crash_breadcrumb_quarantines_only_faulting_module)
+{
+    struct canopus_sup_platform_v1 pf = update_platform;
+    struct canopus_supervisor_v1 sup, boot;
+    int s0, s1;
+
+    memset(&g_marker_fs, 0, sizeof(g_marker_fs));
+    g_alpha_loads = 0;
+    g_beta_loads = 0;
+    g_beta_saw_marker_during_load = 0;
+    g_alpha_active_calls = 0;
+    g_beta_active_calls = 0;
+
+    pf.load_module = marker_load_module;
+    pf.file_open = marker_open;
+    pf.file_write = marker_write;
+    pf.file_sync = marker_sync;
+    pf.file_close = marker_close;
+    pf.file_remove = marker_remove;
+    pf.file_stat = marker_stat;
+
+    reset(&sup);
+    canopus_supervisor_init(&sup, 7, &pf, 0);
+    s0 = canopus_supervisor_add_module(&sup, CANOPUS_LIFECYCLE_REMOVABLE, 1u, "mod.alpha");
+    s1 = canopus_supervisor_add_module(&sup, CANOPUS_LIFECYCLE_REMOVABLE, 1u, "mod.beta");
+    CHECK_EQ(s0, 0);
+    CHECK_EQ(s1, 1);
+    sup.modules[0].intent = CANOPUS_SUP_INTENT_ENABLED;
+    sup.modules[1].intent = CANOPUS_SUP_INTENT_ENABLED;
+    CHECK_EQ(canopus_supervisor_save_registry(&sup), 0);
+
+    /* Simulate a previous boot that crashed mid-load inside mod.alpha. */
+    strcpy(g_marker_fs.paths[0], "/data/canopus/load.mod.alpha.dirty");
+    g_marker_fs.used[0] = 1;
+
+    canopus_supervisor_init(&boot, 7, &pf, 0);
+    g_sup = &boot;
+    CHECK_EQ(canopus_supervisor_restore_registry(&boot), 0);
+
+    /* Only mod.alpha is quarantined; mod.beta loads cleanly; global safe mode stays off. */
+    CHECK_EQ(g_alpha_loads, 0);
+    CHECK_EQ(g_alpha_active_calls, 0);
+    CHECK_EQ(boot.modules[0].intent, (uint32_t)CANOPUS_SUP_INTENT_DISABLED);
+    CHECK_EQ(boot.modules[0].state, (uint32_t)CANOPUS_STATE_FAILED);
+    CHECK_EQ((int32_t)boot.modules[0].activation_error, CANOPUS_SUP_ERR_LOAD_CRASH);
+    CHECK_EQ(marker_find("/data/canopus/load.mod.alpha.dirty"), -1);
+
+    CHECK_EQ(g_beta_loads, 1);
+    CHECK_EQ(g_beta_active_calls, 1);
+    CHECK(g_beta_saw_marker_during_load);
+    CHECK_EQ(boot.modules[1].intent, (uint32_t)CANOPUS_SUP_INTENT_ENABLED);
+    CHECK_EQ(boot.modules[1].state, (uint32_t)CANOPUS_STATE_ACTIVE);
+    CHECK_EQ((int32_t)boot.modules[1].activation_error, 0);
+    CHECK_EQ(marker_find("/data/canopus/load.mod.beta.dirty"), -1);
+    CHECK(g_marker_fs.syncs >= 1);
+
+    CHECK(!boot.safe_mode);
+    CHECK_EQ(boot.crash_counter, 0u);
+    CHECK_EQ(boot.failing_module_id, 1u);
+}
+
 static struct test_registry supervisor_update_tests[] = {
     { "update_newer_version_is_staged_into_inactive_generation",
       update_newer_version_is_staged_into_inactive_generation_wrapper },
@@ -759,6 +964,8 @@ static struct test_registry supervisor_update_tests[] = {
       a_trial_boot_that_stays_up_clears_the_trial_wrapper },
     { "rollback_all_asks_modules_with_an_older_generation_to_go_back",
       rollback_all_asks_modules_with_an_older_generation_to_go_back_wrapper },
+    { "crash_breadcrumb_quarantines_only_faulting_module",
+      crash_breadcrumb_quarantines_only_faulting_module_wrapper },
 };
 
 int run_supervisor_update_tests(void)
