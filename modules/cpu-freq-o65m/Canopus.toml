@@ -2,16 +2,22 @@ schema = 1
 
 [module]
 id = "cpu_freq"
-version = "1.0.1"
-version_code = 2
+version = "2.0.0"
+version_code = 6
 kind = "target"
 language = "c"
 lifecycle = "removable"
 canopus_abi = "2"
-description = "Selectable 200/333/500 MHz wake CPU frequency control for REDMI Watch 5 eSIM (o65m 3.110.078)"
+description = "Standalone native cpufreq_qos 200/250/500 MHz wake CPU frequency control (eSIM-safe, zero firmware ui_boost required) for REDMI Watch 5 eSIM (o65m 3.110.078)"
 
 [build]
 sources = ["cpu_freq.c"]
+# Verified o65m 3.110.078 Thumb cpufreq_qos kernel symbols:
+#   0x605cf779 = cpufreq_policy_get
+#   0x605cf89d = cpufreq_qos_add_request
+#   0x605cf8f5 = cpufreq_qos_update_request
+#   0x605cf925 = cpufreq_qos_remove_request
+allowed_constants = ["0x605cf779", "0x605cf89d", "0x605cf8f5", "0x605cf925"]
 
 [targets]
 include = ["redmi-watch-5-esim-3.110.078"]

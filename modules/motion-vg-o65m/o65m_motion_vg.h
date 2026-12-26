@@ -18,7 +18,15 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#ifndef O65M_MVG_CLIENT_ONLY
 #include "o65m_vg_lite.h"
+#else
+/* Pure Canopus ABI v2 client mode: zero firmware VG-Lite addresses pulled in */
+typedef void     vg_lite_buffer_t;
+typedef void     vg_lite_matrix_t;
+typedef uint32_t vg_lite_color_t;
+typedef uint32_t vg_lite_blend_t;
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -124,6 +132,7 @@ static inline int o65m_spring_step(o65m_spring_t *s, float dt_sec)
     return 1;
 }
 
+#ifndef O65M_MVG_CLIENT_ONLY
 /* --------------------------------------------------------------------------
  * 2. Compact Pre-Compiled `.vmot` Binary Vector Morph Format
  *    Binary layout:
@@ -322,9 +331,28 @@ static inline uint32_t o65m_mvg_lerp_color(uint32_t c0, uint32_t c1, float t)
            (((a0 * inv + a1 * it + 127u) / 255u) << 24);
 }
 
+#endif /* !O65M_MVG_CLIENT_ONLY */
+
 /* --------------------------------------------------------------------------
  * 3. Shared Runtime ABI v1 (/tmp/motion_vg.abi) for Canopus Ecosystem
  * -------------------------------------------------------------------------- */
+enum {
+    O65M_MVG_PILL_EV_TAP     = 1u,
+    O65M_MVG_PILL_EV_DISMISS = 2u,
+    O65M_MVG_PILL_EV_EXPIRED = 3u,
+};
+
+typedef void (*o65m_mvg_pill_cb_t)(uint32_t pill_id, uint32_t event, void *user_data);
+
+typedef struct {
+    const char        *title;
+    const char        *subtitle;
+    uint32_t           duration_ms; /* 0 = persistent Dynamic Island */
+    uint32_t           accent_rgb;  /* 0 = default Liquid Glass blue */
+    o65m_mvg_pill_cb_t cb;
+    void              *user_data;
+} o65m_mvg_pill_opts_t;
+
 typedef struct {
     uint32_t magic;       /* O65M_MVG_ABI_MAGIC */
     uint32_t version;     /* O65M_MVG_ABI_VERSION */
@@ -345,7 +373,37 @@ typedef struct {
     /* Telemetry */
     uint32_t (*get_last_frame_us)(void);
     uint32_t (*has_frosted_glass)(void);
+
+    /* HyperOS 4 60 FPS VG-Lite + Liquid Glass visualizers (added in v0.3.0).
+     * Callers must check o65m_mvg_has_h4_viz(api) before invoking. */
+    int32_t (*show_breath_viz)(uint32_t inhale_ms, uint32_t hold_ms,
+                               uint32_t exhale_ms, uint32_t total_sec);
+    int32_t (*show_gauge_viz)(const char *title, uint32_t hero_pct, uint32_t accent_rgb,
+                              const uint8_t bars_4[4], const uint32_t colors_rgb_4[4]);
+
+    /* Interactive Dynamic Pill v1.1 (added in v0.5.0). Check o65m_mvg_has_pill_ex(api). */
+    int32_t (*show_pill_ex)(const o65m_mvg_pill_opts_t *opts);
+    int32_t (*update_pill_text)(uint32_t pill_id, const char *title, const char *subtitle);
+    int32_t (*dismiss_pill)(uint32_t pill_id);
 } o65m_mvg_api_v1_t;
+
+static inline int o65m_mvg_has_pill_ex(const o65m_mvg_api_v1_t *api)
+{
+    if (!api) return 0;
+    if (api->struct_size < (uint32_t)sizeof(o65m_mvg_api_v1_t)) return 0;
+    return api->show_pill_ex != 0 &&
+           api->update_pill_text != 0 &&
+           api->dismiss_pill != 0;
+}
+
+static inline int o65m_mvg_has_h4_viz(const o65m_mvg_api_v1_t *api)
+{
+    return (api != (const o65m_mvg_api_v1_t *)0 &&
+            api->struct_size >= (uint32_t)sizeof(o65m_mvg_api_v1_t) &&
+            api->show_breath_viz != (int32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t))0 &&
+            api->show_gauge_viz != (int32_t (*)(const char *, uint32_t, uint32_t,
+                                                const uint8_t *, const uint32_t *))0);
+}
 
 typedef struct {
     uint32_t magic;

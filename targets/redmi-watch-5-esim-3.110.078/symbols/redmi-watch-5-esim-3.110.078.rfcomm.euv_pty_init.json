@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "symbol_id": "redmi-watch-5-esim-3.110.078.rfcomm.euv_pty_init",
+  "target_id": "redmi-watch-5-esim-3.110.078",
+  "name": "euv_pty_init",
+  "kind": "function",
+  "instruction_set": "thumb",
+  "entry_address": "0x610d3ba0",
+  "callable_address": "0x610d3ba1",
+  "prototype": "void*(void*, int, int)",
+  "calling_convention": "arm-aapcs",
+  "proof": {
+    "static": "recovered",
+    "device": "not_probed",
+    "evidence_ids": [
+      "EVID-STATIC-O65M-001"
+    ]
+  },
+  "policy": "restricted",
+  "status": "STATIC_RECOVERED",
+  "provenance": {
+    "firmware_sha256": "5854008a0df5e2d2a04e0dc1187403bcbf56c7b0254d6c5d589cbb311457f400",
+    "evidence_ids": [
+      "EVID-STATIC-O65M-001"
+    ],
+    "source": "Direct Thumb-2 disassembly of unpacked o65m 3.110.078 vela_ap.bin (base 0x605C0000); called by pty_open_callback at 0x608ebef0 with (loop, fd, 2)."
+  },
+  "approval_state": "PENDING",
+  "notes": "Allocates 0xb0-byte euv_pty handle, zeroes it, and binds it to the event loop and PTY fd."
+}

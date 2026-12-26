@@ -1,4 +1,4 @@
-# scrollbar-enhancer-o65m (v1.0.1)
+# canopus/modules/scrollbar-o65m (v1.0.2)
 
 适用于 **REDMI Watch 5 eSIM (`o65m`, FW `3.110.078`)** 的零固件修改、轻量级 Canopus 原生滚动条增强模块。
 
@@ -14,11 +14,11 @@
 export CANOPUS_ROOT="$HOME/redmiwatch5esim/Canopus"
 CANOPUS_BIN="$CANOPUS_ROOT/target/release/canopus"
 
-"$CANOPUS_BIN" build --manifest scrollbar-enhancer-o65m/Canopus.toml
-"$CANOPUS_BIN" package --manifest scrollbar-enhancer-o65m/Canopus.toml \
-  --output scrollbar_enhancer-1.0.1.canopus
+"$CANOPUS_BIN" build --manifest canopus/modules/scrollbar-o65m/Canopus.toml
+"$CANOPUS_BIN" package --manifest canopus/modules/scrollbar-o65m/Canopus.toml \
+  --output scrollbar-1.0.2.canopus
 
-canopus-push install scrollbar_enhancer-1.0.1.canopus
+canopus-push install scrollbar-1.0.2.canopus
 ```
 
 ## 手表端控制

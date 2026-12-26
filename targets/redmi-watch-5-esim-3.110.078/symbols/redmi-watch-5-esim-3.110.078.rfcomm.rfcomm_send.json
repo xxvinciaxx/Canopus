@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "symbol_id": "redmi-watch-5-esim-3.110.078.rfcomm.rfcomm_send",
+  "target_id": "redmi-watch-5-esim-3.110.078",
+  "name": "rfcomm_send",
+  "kind": "function",
+  "instruction_set": "thumb",
+  "entry_address": "0x608ec164",
+  "callable_address": "0x608ec165",
+  "prototype": "int(const void*, int, void*, void*)",
+  "calling_convention": "arm-aapcs",
+  "proof": {
+    "static": "recovered",
+    "device": "not_probed",
+    "evidence_ids": [
+      "EVID-STATIC-O65M-001"
+    ]
+  },
+  "policy": "restricted",
+  "status": "STATIC_RECOVERED",
+  "provenance": {
+    "firmware_sha256": "5854008a0df5e2d2a04e0dc1187403bcbf56c7b0254d6c5d589cbb311457f400",
+    "evidence_ids": [
+      "EVID-STATIC-O65M-001"
+    ],
+    "source": "Direct Thumb-2 disassembly of unpacked o65m 3.110.078 vela_ap.bin (base 0x605C0000); literal pool xref 0x608ec2c8 -> \"rfcomm_send\" (0x6121ca60), 0x608ec2d4 -> \"[%s] %s: pty write fail, %d\\n\"; 1 BL caller at 0x608f1ff4."
+  },
+  "approval_state": "PENDING",
+  "notes": "Allocates len+0x20 buffer, tracks 64-bit TX counters in g_rfcomm_ctx (0x61b7f770 +0x20..+0x2f, 4096 B flow window), and calls euv_pty_write (0x610d3b28) with pty_write_cb (0x608ebe79)."
+}

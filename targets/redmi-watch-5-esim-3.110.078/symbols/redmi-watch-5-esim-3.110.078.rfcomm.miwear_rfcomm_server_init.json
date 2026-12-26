@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "symbol_id": "redmi-watch-5-esim-3.110.078.rfcomm.miwear_rfcomm_server_init",
+  "target_id": "redmi-watch-5-esim-3.110.078",
+  "name": "miwear_rfcomm_server_init",
+  "kind": "function",
+  "instruction_set": "thumb",
+  "entry_address": "0x608ec34c",
+  "callable_address": "0x608ec34d",
+  "prototype": "int(void)",
+  "calling_convention": "arm-aapcs",
+  "proof": {
+    "static": "recovered",
+    "device": "not_probed",
+    "evidence_ids": [
+      "EVID-STATIC-O65M-001"
+    ]
+  },
+  "policy": "restricted",
+  "status": "STATIC_RECOVERED",
+  "provenance": {
+    "firmware_sha256": "5854008a0df5e2d2a04e0dc1187403bcbf56c7b0254d6c5d589cbb311457f400",
+    "evidence_ids": [
+      "EVID-STATIC-O65M-001"
+    ],
+    "source": "Direct Thumb-2 disassembly of unpacked o65m 3.110.078 vela_ap.bin (base 0x605C0000); literal pool xref 0x608ec3c0 -> \"miwear_rfcomm_server_init\" (0x6121ca6c), 0x608ec3b8 -> spp_callbacks (0x6121caf8); called by bt_app_init at 0x608f4412."
+  },
+  "approval_state": "PENDING",
+  "notes": "Registers SPP callbacks {0, 0x608ebead, 0x608ebf85}, builds UUID16 0x1101 via bt_uuid_create_uuid16 (0x610d353c), starts SPP server with scn=5, max_conn=1 via bt_sal_spp_server_start (0x610d6ae8). Note: 0x6121ca6c is the rodata string VA, not the code entry."
+}
