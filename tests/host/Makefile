@@ -16,7 +16,7 @@ INC = -I. -I../../sdk/c -I../../runtime/lifecycle -I../../runtime/resources \
       -I../../tests/host \
       -I../../runtime/ui -I../../runtime/app -I../../manager/target \
       -I../../third_party/sha256
-override CFLAGS += -DCANOPUS_HOST=1
+override CFLAGS += -DCANOPUS_HOST=1 -D_POSIX_C_SOURCE=200809L
 
 # Bare-metal portable sources (freestanding, no libc) — the cross-thumb
 # sanity build checks exactly these.
@@ -81,10 +81,12 @@ TEST_SRCS = \
 
 BIN = canopus_host_tests
 SLEEP_BIN = canopus_sleep_test
+SUPERVISOR_TEST_BIN = canopus_supervisor_update_tests
 ELF_LOADER_HARNESS = elf_loader_harness
+HELLO_MODULE_SRC = ../../modules/examples/hello/hello.c
 MODULE_ELF ?= ../../../Canopus-Module-BluetoothAudio/build/xiaomi-band-10-pro-3.101.036/bluetooth-audio.elf
 
-.PHONY: all run clean cross-arm64 cross-thumb real-elf-loader
+.PHONY: all run test-supervisor clean cross-arm64 cross-thumb real-elf-loader
 
 all: $(BIN) $(SLEEP_BIN)
 
@@ -92,9 +94,20 @@ $(BIN): $(RUNTIME_SRCS) $(TEST_SRCS) ../../sdk/c/canopus_abi.h ../../sdk/c/canop
 	python3 ../../scripts/build_i18n_pack.py
 	$(CC) $(CFLAGS) $(INC) $(RUNTIME_SRCS) $(TEST_SRCS) -o $(BIN)
 
+$(SUPERVISOR_TEST_BIN): $(PORTABLE_SRCS) test_supervisor_update.c supervisor_update_main.c canopus_test.h
+	$(CC) $(CFLAGS) $(INC) $(PORTABLE_SRCS) test_supervisor_update.c supervisor_update_main.c -o $(SUPERVISOR_TEST_BIN)
+
+test-supervisor: $(SUPERVISOR_TEST_BIN)
+	$(abspath $(SUPERVISOR_TEST_BIN))
+
+ifneq ($(wildcard $(HELLO_MODULE_SRC)),)
 run: $(BIN) $(SLEEP_BIN)
 	$(abspath $(BIN))
 	$(abspath $(SLEEP_BIN))
+else
+run: test-supervisor
+	@echo "Note: $(HELLO_MODULE_SRC) is absent; ran test-supervisor instead of full host suite."
+endif
 
 $(SLEEP_BIN): $(PORTABLE_SRCS) test_service_sleep.c
 	$(CC) $(CFLAGS) -ffreestanding $(INC) $^ -o $@
@@ -118,4 +131,4 @@ cross-thumb:
 		-DCANOPUS_HOST=1 $(INC) -c $(PORTABLE_SRCS)
 
 clean:
-	rm -f $(BIN) $(SLEEP_BIN) $(ELF_LOADER_HARNESS) *.o
+	rm -f $(BIN) $(SLEEP_BIN) $(SUPERVISOR_TEST_BIN) $(ELF_LOADER_HARNESS) *.o
