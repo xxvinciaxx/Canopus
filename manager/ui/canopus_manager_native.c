@@ -12,6 +12,7 @@
 #define UI_KEY_MODULES            12u
 #define UI_KEY_DEVICE_INFO        13u
 #define UI_KEY_INSTALL            14u
+#define UI_KEY_LANGUAGE           15u
 #define UI_KEY_SYSTEM_SECTION     20u
 #define UI_KEY_MANAGER            21u
 #define UI_KEY_FIRMWARE           22u
@@ -404,6 +405,34 @@ static int32_t style_fg(const struct canopus_manager_native_v1 *native,
     return canopus_ui_node_set_style(tree, key, &style);
 }
 
+static const char *locale_display_name(uint32_t locale)
+{
+    if (locale == CANOPUS_LOCALE_ZH_CN) {
+        return "简体中文";
+    }
+    if (locale == CANOPUS_LOCALE_ZH_TW) {
+        return "繁體中文";
+    }
+    if (locale == CANOPUS_LOCALE_JA_JP) {
+        return "日本語";
+    }
+    return "English";
+}
+
+static uint32_t next_locale(uint32_t locale)
+{
+    if (locale == CANOPUS_LOCALE_ZH_CN) {
+        return CANOPUS_LOCALE_ZH_TW;
+    }
+    if (locale == CANOPUS_LOCALE_ZH_TW) {
+        return CANOPUS_LOCALE_EN_US;
+    }
+    if (locale == CANOPUS_LOCALE_EN_US) {
+        return CANOPUS_LOCALE_JA_JP;
+    }
+    return CANOPUS_LOCALE_ZH_CN;
+}
+
 static int32_t render_device(struct canopus_manager_native_v1 *native,
                              struct canopus_ui_tree_v1 *tree)
 {
@@ -522,6 +551,11 @@ static int32_t render_device(struct canopus_manager_native_v1 *native,
                        canopus_tr(locale, CANOPUS_STR_ACT_DEVICE_INFO), 48u,
                        model->firmware_version, sizeof(model->firmware_version),
                        CANOPUS_MANAGER_EVENT_SHOW_DEVICE_INFO, 1);
+    if (rc != CANOPUS_UI_OK) return rc;
+    rc = append_action_s(tree, UI_KEY_LANGUAGE,
+                         canopus_tr(locale, CANOPUS_STR_ACT_LANGUAGE),
+                         locale_display_name(locale),
+                         CANOPUS_MANAGER_EVENT_CYCLE_LANGUAGE, 1);
     if (rc != CANOPUS_UI_OK) return rc;
     return CANOPUS_UI_END(tree);
 }
@@ -935,6 +969,14 @@ static int32_t manager_event(void *cookie,
         if (canopus_manager_goto(model, CANOPUS_MANAGER_VIEW_DEVICE_INFO, 0) != 0)
             return CANOPUS_UI_ERR_STATE;
         return route_or_render(native, CANOPUS_MANAGER_ROUTE_DEVICE_INFO);
+    case CANOPUS_MANAGER_EVENT_CYCLE_LANGUAGE: {
+        uint32_t next = next_locale(model->locale);
+        model->locale = next;
+#ifndef CANOPUS_HOST
+        canopus_supervisor_set_locale(canopus_supervisor_get(), next);
+#endif
+        return canopus_manager_native_render(native);
+    }
     case CANOPUS_MANAGER_EVENT_OPEN_UI:
         if (model->selected >= model->module_count ||
             !model->modules[model->selected].has_ui) {

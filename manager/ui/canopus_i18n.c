@@ -93,6 +93,7 @@
     X(CANOPUS_STR_ACT_MODULES, "Modules", "模块", "模組", "モジュール") \
     X(CANOPUS_STR_ACT_INSTALL_PKG, "Install Package", "安装软件包", "安裝軟體套件", "パッケージ導入") \
     X(CANOPUS_STR_ACT_DEVICE_INFO, "Device Info", "设备信息", "裝置資訊", "デバイス情報") \
+    X(CANOPUS_STR_ACT_LANGUAGE, "Language", "语言", "語言", "言語") \
     /* Device info page */ \
     X(CANOPUS_STR_LBL_TARGET, "Target", "目标设备", "目標裝置", "ターゲット") \
     X(CANOPUS_STR_LBL_FIRMWARE, "Firmware", "固件", "韌體", "ファームウェア") \
@@ -259,6 +260,7 @@ const char *canopus_tr(uint32_t locale, enum canopus_str_id id)
     case CANOPUS_STR_MSG_REMOVE: return "Remove";
     case CANOPUS_STR_ACT_INSTALL_PKG:
     case CANOPUS_STR_MSG_INSTALL: return "Install";
+    case CANOPUS_STR_ACT_LANGUAGE: return "Language";
     case CANOPUS_STR_BTN_CANCEL: return "Cancel";
     case CANOPUS_STR_BTN_CONFIRM:
     case CANOPUS_STR_TITLE_CONFIRM:

@@ -672,6 +672,54 @@ TEST(manager_native_empty_module_list_is_valid)
     CHECK(canopus_manager_goto(&model, CANOPUS_MANAGER_VIEW_MODULE_LIST, 0) == 0);
 }
 
+TEST(manager_native_cycles_language_in_place)
+{
+    struct canopus_manager_model_v1 model;
+    struct canopus_manager_native_v1 native;
+    struct manager_native_backend backend;
+    const struct canopus_ui_snapshot_v1 *snapshot;
+    const struct canopus_ui_node_v1 *lang;
+
+    canopus_memset(&backend, 0, sizeof(backend));
+    canopus_manager_init(&model, native_transport, 0);
+    model.locale = CANOPUS_LOCALE_ZH_CN;
+    CHECK(canopus_manager_native_init(&native, &model, &native_backend_api,
+                                      &backend) == CANOPUS_UI_OK);
+    snapshot = canopus_ui_current(&native.ui);
+    CHECK(snapshot_contains(snapshot, "语言"));
+    CHECK(snapshot_contains(snapshot, "简体中文"));
+
+    lang = find_event(snapshot, CANOPUS_MANAGER_EVENT_CYCLE_LANGUAGE);
+    CHECK(lang != 0);
+    CHECK(dispatch_activation(&native.ui, snapshot->generation,
+                              lang->key, lang->event_id) == CANOPUS_UI_OK);
+    CHECK_EQ(model.locale, CANOPUS_LOCALE_ZH_TW);
+    snapshot = canopus_ui_current(&native.ui);
+    CHECK(snapshot_contains(snapshot, "繁體中文"));
+
+    lang = find_event(snapshot, CANOPUS_MANAGER_EVENT_CYCLE_LANGUAGE);
+    CHECK(lang != 0);
+    CHECK(dispatch_activation(&native.ui, snapshot->generation,
+                              lang->key, lang->event_id) == CANOPUS_UI_OK);
+    CHECK_EQ(model.locale, CANOPUS_LOCALE_EN_US);
+    snapshot = canopus_ui_current(&native.ui);
+    CHECK(snapshot_contains(snapshot, "English"));
+
+    lang = find_event(snapshot, CANOPUS_MANAGER_EVENT_CYCLE_LANGUAGE);
+    CHECK(lang != 0);
+    CHECK(dispatch_activation(&native.ui, snapshot->generation,
+                              lang->key, lang->event_id) == CANOPUS_UI_OK);
+    CHECK_EQ(model.locale, CANOPUS_LOCALE_JA_JP);
+    snapshot = canopus_ui_current(&native.ui);
+    CHECK(snapshot_contains(snapshot, "日本語"));
+
+    lang = find_event(snapshot, CANOPUS_MANAGER_EVENT_CYCLE_LANGUAGE);
+    CHECK(lang != 0);
+    CHECK(dispatch_activation(&native.ui, snapshot->generation,
+                              lang->key, lang->event_id) == CANOPUS_UI_OK);
+    CHECK_EQ(model.locale, CANOPUS_LOCALE_ZH_CN);
+}
+
 static const struct test_registry manager_native_tests[] = {
     { "manager_native_overview_and_device_info_route",
       manager_native_overview_and_device_info_route_wrapper },
@@ -703,6 +751,8 @@ static const struct test_registry manager_native_tests[] = {
       manager_native_router_preserves_second_module_selection_wrapper },
     { "manager_native_empty_module_list_is_valid",
       manager_native_empty_module_list_is_valid_wrapper },
+    { "manager_native_cycles_language_in_place",
+      manager_native_cycles_language_in_place_wrapper },
 };
 
 int run_manager_native_tests(void)

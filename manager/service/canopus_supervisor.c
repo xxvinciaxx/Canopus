@@ -591,12 +591,93 @@ static char sup_ascii_lower(char c)
     return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
 }
 
+static const char *sup_locale_tag(uint32_t locale)
+{
+    if (locale == CANOPUS_LOCALE_ZH_CN) {
+        return "zh";
+    }
+    if (locale == CANOPUS_LOCALE_ZH_TW) {
+        return "tw";
+    }
+    if (locale == CANOPUS_LOCALE_JA_JP) {
+        return "ja";
+    }
+    if (locale == CANOPUS_LOCALE_EN_US) {
+        return "en";
+    }
+    return 0;
+}
+
+static int sup_write_locale_file(const struct canopus_supervisor_v1 *sup,
+                                 const char *path, uint32_t locale)
+{
+    const char *tag = sup_locale_tag(locale);
+    int fd;
+    if (tag == 0 || sup->platform == 0 ||
+        sup->platform->file_open == 0 ||
+        sup->platform->file_write == 0 ||
+        sup->platform->file_close == 0) {
+        return -1;
+    }
+    fd = sup->platform->file_open(sup->platform_cookie, path, CANOPUS_FS_WRITE);
+    if (fd < 0) {
+        return -1;
+    }
+    (void)sup->platform->file_write(sup->platform_cookie, fd, tag, 2u);
+    (void)sup->platform->file_close(sup->platform_cookie, fd);
+    return 0;
+}
+
+static uint32_t sup_read_user_locale(const struct canopus_supervisor_v1 *sup)
+{
+    char tag[4];
+    int fd;
+    int len;
+    if (sup->platform == 0 ||
+        sup->platform->file_open == 0 ||
+        sup->platform->file_read == 0 ||
+        sup->platform->file_close == 0) {
+        return CANOPUS_LOCALE_UNKNOWN;
+    }
+    fd = sup->platform->file_open(
+        sup->platform_cookie, "/data/canopus/lang_user", CANOPUS_FS_READ);
+    if (fd < 0) {
+        return CANOPUS_LOCALE_UNKNOWN;
+    }
+    len = sup->platform->file_read(sup->platform_cookie, fd, tag, sizeof(tag));
+    (void)sup->platform->file_close(sup->platform_cookie, fd);
+    if (len < 2) {
+        return CANOPUS_LOCALE_UNKNOWN;
+    }
+    {
+        char c0 = sup_ascii_lower(tag[0]);
+        char c1 = sup_ascii_lower(tag[1]);
+        if (c0 == 'z' && c1 == 'h') {
+            return CANOPUS_LOCALE_ZH_CN;
+        }
+        if (c0 == 't' && c1 == 'w') {
+            return CANOPUS_LOCALE_ZH_TW;
+        }
+        if (c0 == 'e' && c1 == 'n') {
+            return CANOPUS_LOCALE_EN_US;
+        }
+        if (c0 == 'j' && c1 == 'a') {
+            return CANOPUS_LOCALE_JA_JP;
+        }
+    }
+    return CANOPUS_LOCALE_UNKNOWN;
+}
+
 static uint32_t sup_detect_locale(const struct canopus_supervisor_v1 *sup)
 {
     char prop[32];
     int len;
+    uint32_t user_locale = sup_read_user_locale(sup);
+    if (user_locale != CANOPUS_LOCALE_UNKNOWN) {
+        return user_locale;
+    }
     if (sup->platform == 0 || sup->platform->get_property == 0) {
-        return CANOPUS_LOCALE_UNKNOWN;
+        return CANOPUS_LOCALE_ZH_CN;
     }
     len = sup->platform->get_property(
         sup->platform_cookie, "persist.locale", prop, sizeof(prop));
@@ -635,28 +716,25 @@ uint32_t canopus_supervisor_refresh_locale(struct canopus_supervisor_v1 *sup)
     uint32_t locale = sup_detect_locale(sup);
     if (locale != CANOPUS_LOCALE_UNKNOWN &&
         locale != sup->synced_locale &&
-        sup->platform->file_open != 0 &&
-        sup->platform->file_write != 0 &&
-        sup->platform->file_close != 0) {
-        int fd = sup->platform->file_open(
-            sup->platform_cookie, "/data/canopus/lang", CANOPUS_FS_WRITE);
-        if (fd >= 0) {
-            const char *tag = "en";
-            if (locale == CANOPUS_LOCALE_ZH_CN) {
-                tag = "zh";
-            } else if (locale == CANOPUS_LOCALE_ZH_TW) {
-                tag = "tw";
-            } else if (locale == CANOPUS_LOCALE_JA_JP) {
-                tag = "ja";
-            }
-            (void)sup->platform->file_write(
-                sup->platform_cookie, fd, tag, 2u);
-            (void)sup->platform->file_close(sup->platform_cookie, fd);
-            sup->synced_locale = locale;
-        }
+        sup->platform != 0 &&
+        sup->platform->get_property != 0 &&
+        sup_write_locale_file(sup, "/data/canopus/lang", locale) == 0) {
+        sup->synced_locale = locale;
     }
     sup->locale = locale;
     return locale;
+}
+
+void canopus_supervisor_set_locale(struct canopus_supervisor_v1 *sup, uint32_t locale)
+{
+    if (sup == 0 || sup_locale_tag(locale) == 0) {
+        return;
+    }
+    (void)sup_write_locale_file(sup, "/data/canopus/lang_user", locale);
+    if (sup_write_locale_file(sup, "/data/canopus/lang", locale) == 0) {
+        sup->synced_locale = locale;
+    }
+    sup->locale = locale;
 }
 
 int canopus_supervisor_init(struct canopus_supervisor_v1 *sup,

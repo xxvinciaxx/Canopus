@@ -102,6 +102,7 @@ enum canopus_str_id {
     CANOPUS_STR_ACT_MODULES,
     CANOPUS_STR_ACT_INSTALL_PKG,
     CANOPUS_STR_ACT_DEVICE_INFO,
+    CANOPUS_STR_ACT_LANGUAGE,
 
     /* Device info page */
     CANOPUS_STR_LBL_TARGET,

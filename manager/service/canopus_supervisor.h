@@ -454,6 +454,7 @@ int32_t canopus_supervisor_handle_l2_packet(struct canopus_supervisor_v1 *sup,
  * it to render status / dispatch commands. */
 struct canopus_supervisor_v1 *canopus_supervisor_get(void);
 uint32_t canopus_supervisor_refresh_locale(struct canopus_supervisor_v1 *sup);
+void canopus_supervisor_set_locale(struct canopus_supervisor_v1 *sup, uint32_t locale);
 
 /* Activate enabled slots after metadata was restored by the supervisor's own
  * constructor. This must run from a regular miwear UI callback (Manager or
