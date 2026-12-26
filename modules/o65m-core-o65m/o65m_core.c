@@ -225,7 +225,7 @@ static int32_t core_render_ui(const struct canopus_context_v1 *ctx,
     /* Section 1: Core Status */
     if (rc == CANOPUS_UI_OK) {
         struct canopus_ui_section_props_v1 sec = {
-            sizeof(sec), "运行状态 v1.4.13", fg_strlen("运行状态 v1.4.12")
+            sizeof(sec), "运行状态 v1.4.13", fg_strlen("运行状态 v1.4.13")
         };
         rc = ctx->ui->section(tree, 10u, &sec);
     }
