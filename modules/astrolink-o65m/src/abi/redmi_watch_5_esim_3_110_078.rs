@@ -193,8 +193,7 @@ pub const F_QJS_DEFINE_PROPERTY_VALUE_STR: usize =
     fw::CANOPUS_FW_QJS_DEFINE_PROPERTY_VALUE_STR_CALLABLE;
 pub const F_QJS_NEW_ARRAY_BUFFER_COPY: usize = fw::CANOPUS_FW_QJS_NEW_ARRAY_BUFFER_COPY_CALLABLE;
 pub const F_QJS_GET_ARRAY_BUFFER: usize = fw::CANOPUS_FW_QJS_GET_ARRAY_BUFFER_CALLABLE;
-pub const F_QJS_GET_TYPED_ARRAY_BUFFER: usize =
-    fw::CANOPUS_FW_QJS_GET_TYPED_ARRAY_BUFFER_CALLABLE;
+pub const F_QJS_GET_TYPED_ARRAY_BUFFER: usize = fw::CANOPUS_FW_QJS_GET_TYPED_ARRAY_BUFFER_CALLABLE;
 pub const F_FEATURE_REGISTER: usize = 0;
 pub const D_FRAMEWORK: usize = fw::canopus_fw_ferry_framework_instance;
 pub const D_FRAMEWORK_VTABLE: usize = 0x618bf4b0;
@@ -518,11 +517,12 @@ pub unsafe fn legacy_publish(context: *mut core::ffi::c_void, value: u64) -> i32
 /// # Safety
 /// Call on the live JS owner task with its exact RuntimeContext.
 pub unsafe fn legacy_application(runtime: usize) -> usize {
-    if runtime == 0 {
+    use crate::qjs::ring::object;
+    if !object(runtime, LEGACY_RUNTIME_LOOP + LOOP_WRITE_FD) {
         return 0;
     }
     let context = core::ptr::read_unaligned((runtime + LEGACY_RUNTIME_CONTEXT) as *const usize);
-    if context == 0
+    if !object(context, LEGACY_CONTEXT_RUNTIME)
         || core::ptr::read_unaligned((context + LEGACY_CONTEXT_RUNTIME) as *const usize) != runtime
     {
         return 0;
@@ -538,15 +538,20 @@ pub unsafe fn legacy_application(runtime: usize) -> usize {
         }
         return 0;
     }
-    let manager = core::ptr::read_unaligned((value as u32 as usize + 40) as *const usize);
-    let application =
-        if manager != 0 && core::ptr::read_unaligned((manager + 112) as *const usize) == context {
-            core::ptr::read_unaligned((manager + 108) as *const usize)
-        } else {
-            0
-        };
+    let global_ptr = value as u32 as usize;
+    if !object(global_ptr, 40) {
+        return 0;
+    }
+    let manager = core::ptr::read_unaligned((global_ptr + 40) as *const usize);
+    let application = if object(manager, 112)
+        && core::ptr::read_unaligned((manager + 112) as *const usize) == context
+    {
+        core::ptr::read_unaligned((manager + 108) as *const usize)
+    } else {
+        0
+    };
     free(context as *mut core::ffi::c_void, value);
-    if application == 0 {
+    if !object(application, LEGACY_APPLICATION_RUNTIME) {
         return 0;
     }
     let published =

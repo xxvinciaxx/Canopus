@@ -62,7 +62,12 @@ def main() -> int:
             for err in validator.iter_errors(data):
                 errors.append(f"{sf.name}: schema error: {err.message}")
         else:
-            for req in ("symbol_id", "target_id", "name", "entry_address", "callable_address"):
+            # Thumb callable addresses only exist for functions. Data,
+            # globals and strings still require the target entry address.
+            required = ["symbol_id", "target_id", "name", "kind", "entry_address"]
+            if data.get("kind") == "function":
+                required.append("callable_address")
+            for req in required:
                 if req not in data:
                     errors.append(f"{sf.name}: missing required key {req!r}")
 

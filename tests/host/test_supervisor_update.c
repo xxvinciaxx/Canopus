@@ -833,6 +833,7 @@ static int32_t mock_beta_activate(const struct canopus_context_v1 *ctx)
 {
     (void)ctx;
     g_beta_active_calls++;
+    CHECK(marker_find("/data/canopus/load.mod.beta.dirty") >= 0);
     return 0;
 }
 
@@ -864,6 +865,50 @@ static int marker_load_module(void *cookie, uint32_t index, const char *name,
         return CANOPUS_STATE_READY;
     }
     return -1;
+}
+
+static int32_t marker_short_write(void *cookie, int fd, const void *buf, uint32_t size)
+{
+    return marker_write(cookie, fd, buf, size) - 1;
+}
+
+TEST(live_activation_uses_boot_crash_marker)
+{
+    struct canopus_supervisor_v1 sup;
+    struct canopus_sup_platform_v1 pf = update_platform;
+    const char *path = "/data/canopus/load.mod.beta.dirty";
+    pf.load_module = marker_load_module;
+    pf.file_open = marker_open;
+    pf.file_write = marker_write;
+    pf.file_sync = marker_sync;
+    pf.file_close = marker_close;
+    pf.file_remove = marker_remove;
+    pf.file_stat = marker_stat;
+    for (int scenario = 0; scenario < 3; ++scenario) {
+        int stale = scenario == 1;
+        int short_write = scenario == 2;
+        int blocked = stale || short_write;
+        pf.file_write = short_write ? marker_short_write : marker_write;
+        reset(&sup);
+        memset(&g_marker_fs, 0, sizeof(g_marker_fs));
+        g_beta_loads = g_beta_saw_marker_during_load = 0;
+        canopus_supervisor_init(&sup, 7, &pf, 0);
+        CHECK_EQ(canopus_supervisor_add_module(&sup,
+            CANOPUS_LIFECYCLE_RESIDENT_AFTER_ACTIVATION, 50u, "mod.beta"), 0);
+        CHECK_EQ(command(&sup, CANOPUS_SUP_CMD_ENABLE, 0), CANOPUS_RESULT_REBOOT_REQUIRED);
+        if (stale) {
+            strcpy(g_marker_fs.paths[0], path);
+            g_marker_fs.used[0] = 1;
+        }
+        CHECK_EQ(command(&sup, CANOPUS_SUP_CMD_ACTIVATE, 0),
+                 blocked ? CANOPUS_RESULT_FAILED : CANOPUS_RESULT_COMPLETED);
+        CHECK_EQ(g_beta_loads, !blocked);
+        CHECK_EQ(g_beta_saw_marker_during_load, !blocked);
+        if (blocked) CHECK_EQ(sup.modules[0].intent, CANOPUS_SUP_INTENT_DISABLED);
+        CHECK_EQ(marker_find(path), -1);
+        CHECK_EQ((int32_t)sup.modules[0].activation_error,
+                 stale ? CANOPUS_SUP_ERR_LOAD_CRASH : short_write ? CANOPUS_SUP_ERR_REGISTRY : 0);
+    }
 }
 
 TEST(crash_breadcrumb_quarantines_only_faulting_module)
@@ -987,6 +1032,7 @@ static struct test_registry supervisor_update_tests[] = {
       a_trial_boot_that_stays_up_clears_the_trial_wrapper },
     { "rollback_all_asks_modules_with_an_older_generation_to_go_back",
       rollback_all_asks_modules_with_an_older_generation_to_go_back_wrapper },
+    { "live_activation_uses_boot_crash_marker", live_activation_uses_boot_crash_marker_wrapper },
     { "crash_breadcrumb_quarantines_only_faulting_module",
       crash_breadcrumb_quarantines_only_faulting_module_wrapper },
 };

@@ -315,7 +315,7 @@ pub(super) unsafe fn define(context: Context, object: Value, name: &[u8], value:
     if value == EXCEPTION {
         return false;
     }
-    abi::qjs_define_property_value_str(context, object, name.as_ptr(), value, 7) >= 0
+    abi::qjs_define_property_value_str(context, object, name.as_ptr(), value, 7) > 0
 }
 macro_rules! property {
     ($context:expr, $object:expr, $name:expr, $value:expr) => {

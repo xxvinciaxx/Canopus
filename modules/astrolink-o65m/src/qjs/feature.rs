@@ -290,6 +290,7 @@ pub(super) unsafe fn expose_owner(context: Context, object: Value) -> bool {
         );
         if !define(context, object, name, function) {
             clear_exception(context);
+            #[cfg(not(feature = "legacy-host"))]
             if let Some((owner, adapter)) = current(context) {
                 (adapter.close_owner)(owner.id);
             }
