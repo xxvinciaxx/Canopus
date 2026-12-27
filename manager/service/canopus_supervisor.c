@@ -221,6 +221,11 @@ static uint32_t sup_activate_module(struct canopus_supervisor_v1 *sup,
             module->starts = 0u;
             module->activation_error = (uint32_t)CANOPUS_SUP_ERR_UPDATE_FALLBACK;
             sup_refresh_flags(sup, slot);
+        } else {
+            /* ENABLE was already persisted before ACTIVATE. Without a
+             * verified fallback, a failed image needs explicit re-enable. */
+            module->intent = CANOPUS_SUP_INTENT_DISABLED;
+            module->starts = 0u;
         }
         module->just_switched = 0u;
         return CANOPUS_RESULT_FAILED;
@@ -1008,6 +1013,7 @@ static uint32_t sup_dispatch(struct canopus_supervisor_v1 *sup, uint32_t op,
                          : -1;
             if (st < 0) {
                 module->state = CANOPUS_STATE_FAILED;
+                module->intent = CANOPUS_SUP_INTENT_DISABLED;
                 module->activation_error = (uint32_t)st;
                 /* Keep a specific diagnostic the platform already recorded for
                  * this command (error_code was cleared when it started). */

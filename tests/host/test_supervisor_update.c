@@ -29,6 +29,7 @@ static int g_persists;
 
 static int32_t u_activate(const struct canopus_context_v1 *ctx)
 {
+    if (g_fail_activation == 2) return 4105;
     return g_sup->modules[ctx->slot].active_gen == 1u ? -77 : 0;
 }
 static const struct canopus_module_descriptor_v1 activation_descriptor = {
@@ -273,6 +274,26 @@ TEST(failed_load_after_update_falls_back_to_previous_generation)
     CHECK_EQ(boot.modules[0].state, (uint32_t)CANOPUS_STATE_ACTIVE);
     CHECK_EQ((int32_t)boot.error_code, CANOPUS_SUP_ERR_UPDATE_FALLBACK);
     CHECK_EQ((int32_t)boot.modules[0].activation_error, CANOPUS_SUP_ERR_UPDATE_FALLBACK);
+}
+
+TEST(failed_live_start_requires_explicit_reenable)
+{
+    struct canopus_supervisor_v1 sup, boot;
+    for (int activation = 0; activation <= 1; ++activation) {
+        install_v1(&sup);
+        g_load_fail[0] = !activation;
+        g_fail_activation = activation ? 2 : 0;
+        CHECK_EQ(command(&sup, CANOPUS_SUP_CMD_ENABLE, 0), CANOPUS_RESULT_REBOOT_REQUIRED);
+        CHECK_EQ(command(&sup, CANOPUS_SUP_CMD_ACTIVATE, 0), CANOPUS_RESULT_FAILED);
+        CHECK_EQ(sup.modules[0].intent, CANOPUS_SUP_INTENT_DISABLED);
+        CHECK_EQ((int32_t)sup.modules[0].activation_error, activation ? 4105 : -77);
+        canopus_supervisor_init(&boot, 7, &update_platform, 0);
+        g_sup = &boot;
+        CHECK_EQ(canopus_supervisor_restore_registry(&boot), 0);
+        CHECK_EQ(g_loads, 1);
+        CHECK_EQ(boot.modules[0].intent, CANOPUS_SUP_INTENT_DISABLED);
+        CHECK_EQ((int32_t)boot.modules[0].activation_error, activation ? 4105 : -77);
+    }
 }
 
 TEST(failed_activation_selects_verified_previous_generation_for_reboot)
@@ -919,6 +940,8 @@ static struct test_registry supervisor_update_tests[] = {
       pending_update_activates_at_next_load_wrapper },
     { "failed_load_after_update_falls_back_to_previous_generation",
       failed_load_after_update_falls_back_to_previous_generation_wrapper },
+    { "failed_live_start_requires_explicit_reenable",
+      failed_live_start_requires_explicit_reenable_wrapper },
     { "failed_activation_selects_verified_previous_generation_for_reboot",
       failed_activation_selects_verified_previous_generation_for_reboot_wrapper },
     { "full_registry_leaves_verified_package_staged", full_registry_leaves_verified_package_staged_wrapper },
