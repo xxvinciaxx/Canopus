@@ -99,3 +99,5 @@ mod js;
 pub(crate) use feature::{install, notify};
 #[cfg(feature = "device")]
 pub(crate) use js::trace;
+#[cfg(any(test, feature = "legacy-host"))]
+pub(crate) mod ring;

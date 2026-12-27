@@ -68,7 +68,15 @@ struct Envelope {
     owner: u32,
     notice: Notice,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Heartbeat {
+    Idle,
+    Running,
+    Changing,
+}
+
 struct Runtime {
+    heartbeat: Heartbeat,
     engine: Engine<DEVICE_MAX_LINKS>,
     slots: [Option<Slot>; MAX_SESSIONS],
     pending: [Option<Request>; REQUESTS],
@@ -81,6 +89,7 @@ struct Runtime {
 impl Runtime {
     const fn new() -> Self {
         Self {
+            heartbeat: Heartbeat::Idle,
             engine: Engine::new(),
             slots: [None; MAX_SESSIONS],
             pending: [None; REQUESTS],
@@ -90,6 +99,18 @@ impl Runtime {
             now: 0,
             last_clock: 0,
         }
+    }
+    // A closing service still owns its slot until ServiceClosed arrives.
+    fn begin_idle(&mut self) -> bool {
+        if self.heartbeat == Heartbeat::Running
+            && self.slots.iter().all(Option::is_none)
+            && self.pending.iter().all(Option::is_none)
+            && self.events.iter().all(Option::is_none)
+        {
+            self.heartbeat = Heartbeat::Changing;
+            return true;
+        }
+        false
     }
     fn slot(&self, id: SessionId) -> Option<Slot> {
         self.slots
@@ -295,18 +316,20 @@ fn locked<T>(call: impl FnOnce(&mut Runtime) -> T) -> T {
         unsafe { call(&mut *RUNTIME.0.get()) }
     }
     #[cfg(target_arch = "arm")]
-    {
-        // Single-core Cortex-M33: masking IRQs prevents task switches while touching
-        // bounded state. Firmware allocations, IPC, callbacks and JS stay outside.
-        let primask: u32;
-        unsafe {
-            ::core::arch::asm!("mrs {0}, PRIMASK", "cpsid i", out(reg) primask, options(nostack));
-            let result = call(&mut *RUNTIME.0.get());
-            if primask & 1 == 0 {
-                ::core::arch::asm!("cpsie i", options(nostack));
-            }
-            result
+    critical(|| unsafe { call(&mut *RUNTIME.0.get()) })
+}
+
+#[cfg(target_arch = "arm")]
+pub(crate) fn critical<T>(call: impl FnOnce() -> T) -> T {
+    // Single-core target. Keep allocation, firmware calls and IPC outside.
+    let primask: u32;
+    unsafe {
+        ::core::arch::asm!("mrs {0}, PRIMASK", "cpsid i", out(reg) primask, options(nostack));
+        let result = call();
+        if primask & 1 == 0 {
+            ::core::arch::asm!("cpsie i", options(nostack));
         }
+        result
     }
 }
 
@@ -383,7 +406,10 @@ fn create_session(owner: u32, bytes: &[u8]) -> Result<u32, i32> {
         return Err(qjs::ERROR_UNSUPPORTED);
     }
     let service = ::core::str::from_utf8(bytes).map_err(|_| qjs::ERROR_INVALID_ARGUMENT)?;
-    let id = locked(|runtime| {
+    let (id, start) = locked(|runtime| {
+        if runtime.heartbeat == Heartbeat::Changing {
+            return Err(Error::Busy);
+        }
         let slot = runtime
             .slots
             .iter()
@@ -404,9 +430,44 @@ fn create_session(owner: u32, bytes: &[u8]) -> Result<u32, i32> {
             closing: false,
             close_submitted: false,
         });
-        Ok::<_, Error>(id)
+        let start = runtime.heartbeat == Heartbeat::Idle;
+        if start {
+            runtime.heartbeat = Heartbeat::Changing;
+        }
+        Ok::<_, Error>((id, start))
     })
     .map_err(error_code)?;
+    if start {
+        // Refresh the clock so time asleep cannot expire new requests.
+        let ctx = CONTEXT.load(Ordering::Acquire);
+        let timer = TIMER.load(Ordering::Acquire);
+        let (clock, rc) = unsafe {
+            let time = &*(*ctx).time;
+            (
+                (time.monotonic_ms)(ctx.cast()),
+                (time.timer_start)(ctx.cast(), timer),
+            )
+        };
+        locked(|runtime| {
+            if rc == 0 {
+                runtime.last_clock = clock;
+                runtime.heartbeat = Heartbeat::Running;
+            } else {
+                runtime.heartbeat = Heartbeat::Idle;
+                runtime.engine.close_session(id);
+                if let Some(slot) = runtime
+                    .slots
+                    .iter_mut()
+                    .find(|s| s.is_some_and(|v| v.id == id))
+                {
+                    *slot = None;
+                }
+            }
+        });
+        if rc != 0 {
+            return Err(qjs::ERROR_BACKEND);
+        }
+    }
     match backend::acquire(id) {
         Ok(service) => {
             unsafe {
@@ -1364,6 +1425,9 @@ pub static ADAPTER: qjs::Adapter = qjs::Adapter {
 };
 
 unsafe extern "C" fn timeout_tick(ctx: *const ContextV1, _: i32, _: *mut c_void) {
+    if !ACTIVE.load(Ordering::Acquire) {
+        return;
+    }
     let context = &*(ctx as *const CanopusContext);
     let clock = ((*context.time).monotonic_ms)(ctx);
     locked(|runtime| {
@@ -1380,6 +1444,16 @@ unsafe extern "C" fn timeout_tick(ctx: *const ContextV1, _: i32, _: *mut c_void)
     // Client construction is queued by actual GAP operations, not polled.
     pump();
     wake_owners();
+    if locked(Runtime::begin_idle) {
+        let rc = ((*context.time).timer_stop)(ctx, TIMER.load(Ordering::Acquire));
+        locked(|runtime| {
+            runtime.heartbeat = if rc == 0 {
+                Heartbeat::Idle
+            } else {
+                Heartbeat::Running
+            };
+        });
+    }
 }
 
 pub unsafe fn install(context: *const CanopusContext) -> Result<(), Error> {
@@ -1413,8 +1487,10 @@ pub unsafe fn install(context: *const CanopusContext) -> Result<(), Error> {
         return Err(Error::Backend(-2200 + start));
     }
     let clock = (time.monotonic_ms)(opaque);
+    // Prime service pumps during activation, then park at the first idle tick.
     locked(|runtime| {
         runtime.last_clock = clock;
+        runtime.heartbeat = Heartbeat::Running;
     });
     CONTEXT.store(context.cast_mut(), Ordering::Release);
     TIMER.store(timer, Ordering::Release);
@@ -1463,6 +1539,19 @@ pub unsafe fn rollback_before_feature() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idle_heartbeat_waits_for_service_retirement() {
+        let mut runtime = Runtime::new();
+        assert!(!runtime.begin_idle());
+        runtime.heartbeat = Heartbeat::Running;
+        let id = session(&mut runtime, 1, "hr");
+        runtime.slot_mut(id).unwrap().closing = true;
+        assert!(!runtime.begin_idle());
+        apply_event(&mut runtime, backend::Event::ServiceClosed { session: id });
+        assert!(runtime.begin_idle());
+        assert!(!runtime.begin_idle());
+    }
 
     fn hello_of(service: &str) -> Vec<u8> {
         let mut bytes = [0; MAX_HELLO_BYTES];

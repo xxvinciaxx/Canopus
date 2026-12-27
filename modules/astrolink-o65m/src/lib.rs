@@ -50,6 +50,7 @@ mod device {
     }
 
     extern "C" fn activate(ctx: *const ContextV1) -> i32 {
+        INIT_DETAIL.store(0, Ordering::Release);
         INIT_STAGE.store(1, Ordering::Release);
         INIT_ERROR.store(0, Ordering::Release);
         let Some(c) = context(ctx) else {
@@ -66,7 +67,13 @@ mod device {
                 return failed(-95);
             }
             if let Err(error) = crate::runtime::install(c) {
+                #[cfg(feature = "legacy-host")]
+                if let crate::core::Error::Backend(raw) = error {
+                    activation_detail(raw);
+                }
                 return failed(match error {
+                    // Timer errors must not alias the 4101..4105 host checks.
+                    crate::core::Error::Backend(raw) if raw <= -2100 => 3000 - raw,
                     crate::core::Error::Backend(raw) => 2000 - raw,
                     _ => 2001,
                 });
@@ -121,8 +128,8 @@ mod device {
         abi_minor: ABI_MINOR,
         flags: 0,
         module_id: pack(b"astrolink"),
-        module_version: pack(b"0.1.2"),
-        build_id: pack(b"astrolink-0.1.2"),
+        module_version: pack(b"0.1.4"),
+        build_id: pack(b"astrolink-0.1.4"),
         // An exact target id, or "portable-thumbv8m"; set by `canopus build`.
         target_id: pack(env!("CANOPUS_TARGET_ID").as_bytes()),
         prepare: Some(canopus_mod_prepare),

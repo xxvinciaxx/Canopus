@@ -1,6 +1,6 @@
 [package]
 name = "astrolink"
-version = "0.1.2"
+version = "0.1.4"
 edition = "2021"
 publish = false
 license = "MIT"
@@ -29,9 +29,9 @@ target-redmi-watch-5-esim-3-110-078 = ["legacy-host", "dep:canopus-target-genera
 target-redmi-watch-6-3-100-043 = ["legacy-host", "dep:canopus-target-generated", "canopus-target-generated/target-redmi-watch-6-3-100-043"]
 
 [dependencies]
-canopus-abi = { path = "../../../_canopus/sdk/rust/canopus-abi" }
-canopus-runtime = { path = "../../../_canopus/sdk/rust/canopus-runtime" }
-canopus-target-generated = { path = "../../../_canopus/sdk/rust/canopus-target-generated", optional = true, default-features = false }
+canopus-abi = { path = "../../sdk/rust/canopus-abi" }
+canopus-runtime = { path = "../../sdk/rust/canopus-runtime" }
+canopus-target-generated = { path = "../../sdk/rust/canopus-target-generated", optional = true, default-features = false }
 
 [profile.release]
 lto = true
