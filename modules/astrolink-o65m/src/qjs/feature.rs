@@ -268,7 +268,7 @@ pub(super) unsafe fn expose_owner(context: Context, object: Value) -> bool {
         (b"request\0".as_slice(), 2, 6),
         (b"subscribe\0".as_slice(), 3, 1),
     ] {
-        #[cfg(not(feature = "target-redmi-watch-6-3-100-043"))]
+        #[cfg(not(any(feature = "target-redmi-watch-6-3-100-043", feature = "target-redmi-watch-5-esim-3-110-078")))]
         let function = fw!(
             abi::F_QJS_NEW_C_FUNCTION2,
             unsafe extern "C" fn(Context, usize, *const c_char, i32, i32, i32) -> Value
@@ -280,7 +280,7 @@ pub(super) unsafe fn expose_owner(context: Context, object: Value) -> bool {
             1,
             operation,
         );
-        #[cfg(feature = "target-redmi-watch-6-3-100-043")]
+        #[cfg(any(feature = "target-redmi-watch-6-3-100-043", feature = "target-redmi-watch-5-esim-3-110-078"))]
         let function = abi::qjs_new_c_function(
             context,
             native_call as *const () as usize,

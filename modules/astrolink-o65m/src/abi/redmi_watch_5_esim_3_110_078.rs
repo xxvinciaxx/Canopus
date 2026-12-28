@@ -9,7 +9,8 @@ pub const SUPPORTED: bool = true;
 pub const TARGET_ID: &str = "redmi-watch-5-esim-3.110.078";
 
 /// Entry bytes of `ble_advertising_start`, `gap_scan_start_impl`,
-/// `l2cap_connect_handler` and `qjs_get_typed_array_buffer`.
+/// `l2cap_connect_handler`, `qjs_get_typed_array_buffer`, and
+/// `qjs_new_c_function3`.
 /// `backend::supported` compares them before any firmware call, so a mismatched
 /// image is refused instead of called.
 pub const SIGNATURES: &[(usize, [u8; 12])] = &[
@@ -35,6 +36,12 @@ pub const SIGNATURES: &[(usize, [u8; 12])] = &[
         0x608bf100,
         [
             0xf8, 0xb5, 0x01, 0x33, 0x00, 0xaf, 0x84, 0x46, 0xd7, 0xe9, 0x06, 0x54,
+        ],
+    ),
+    (
+        0x60892f08,
+        [
+            0x2d, 0xe9, 0xf0, 0x4f, 0x2d, 0xed, 0x02, 0x8b, 0x0c, 0x24, 0x8d, 0xb0,
         ],
     ),
 ];
@@ -182,7 +189,15 @@ pub const FRAGMENT_FLAGS_FIRST_LAST: u8 = 129;
 // ---- QuickJS + Ferry legacy host --------------------------------------------
 pub const F_QJS_GET_EXCEPTION: usize = fw::CANOPUS_FW_QJS_GET_EXCEPTION_CALLABLE;
 pub const F_QJS_FREE_VALUE: usize = fw::CANOPUS_FW_QJS_FREE_VALUE_CALLABLE;
-pub const F_QJS_NEW_C_FUNCTION2: usize = fw::CANOPUS_FW_QJS_NEW_C_FUNCTION2_CALLABLE;
+/// Unused on o65m 3.110.078: `JS_NewCFunction2` is inlined into callers and
+/// the target-pack slot pointed at `JS_NewArrayBuffer` (`0x608bed8d`).
+/// Use `qjs_new_c_function` -> `F_QJS_NEW_C_FUNCTION3` instead.
+pub const F_QJS_NEW_C_FUNCTION2: usize = 0;
+/// Verified `JS_NewCFunction3` Thumb entry on o65m 3.110.078 (`vela_ap.bin`).
+pub const F_QJS_NEW_C_FUNCTION3: usize = 0x60892f09;
+/// `JSContext::function_proto` (`JSValue`, 8 bytes) offset verified across
+/// `JS_SetModuleExportList` (`0x608bc936`) and all `JS_NewCFunction3` callers.
+pub const QJS_CONTEXT_FUNCTION_PROTO: usize = 56;
 pub const F_QJS_NEW_OBJECT: usize = fw::CANOPUS_FW_QJS_NEW_OBJECT_CALLABLE;
 pub const F_QJS_NEW_STRING_LEN: usize = fw::CANOPUS_FW_QJS_NEW_STRING_LEN_CALLABLE;
 pub const F_QJS_TO_CSTRING_LEN2: usize = fw::CANOPUS_FW_QJS_TO_CSTRING_LEN2_CALLABLE;
@@ -614,4 +629,32 @@ pub unsafe fn stop_advertising(adapter: usize, handle: usize) -> i32 {
     let stop: unsafe extern "C" fn(usize, usize) = core::mem::transmute(F_ADVERTISING_STOP | 1);
     stop(adapter, handle);
     0
+}
+
+/// Construct a native generic-magic function via verified `JS_NewCFunction3`
+/// (`0x60892f09`), borrowing `ctx->function_proto` (`[ctx + 56]`) as `proto_val`.
+///
+/// # Safety
+/// `context` must be live on its JS owner task; `callback` must be a valid
+/// Thumb native-function pointer and `name` must be NUL-terminated.
+pub unsafe fn qjs_new_c_function(
+    context: *mut core::ffi::c_void,
+    callback: usize,
+    name: *const core::ffi::c_char,
+    argc: i32,
+    magic: i32,
+) -> u64 {
+    let proto = core::ptr::read_unaligned(
+        (context as usize + QJS_CONTEXT_FUNCTION_PROTO) as *const u64,
+    );
+    let call: unsafe extern "C" fn(
+        *mut core::ffi::c_void,
+        usize,
+        *const core::ffi::c_char,
+        i32,
+        i32,
+        i32,
+        u64,
+    ) -> u64 = core::mem::transmute(F_QJS_NEW_C_FUNCTION3 | 1);
+    call(context, callback, name, argc, 1, magic, proto)
 }
