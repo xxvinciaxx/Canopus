@@ -1,8 +1,10 @@
-# AstroLink 0.1.4 for o65m
+# AstroLink 0.1.5 for o65m
 
 This build targets REDMI Watch 5 eSIM 3.110.078. It uses the SDK in this tree. The Hybrid release builds the same Rust sources under `canopus/modules/astrolink-o65m` with SDK paths pointing at its `_canopus` checkout. Keep both copies in sync.
 
 Run `cargo test --manifest-path modules/astrolink-o65m/Cargo.toml --lib` and `make -B -C tests/host test-supervisor`. Build and verify the ARM package against the same SDK revision as the Supervisor.
+
+The o65m build uses JS_NewCFunction3 with the function prototype from the active QuickJS context. Version 0.1.5 adds the firmware entry check before registration. Run the paired Hybrid and SDK host tests whenever this adapter changes.
 
 ## Diagnosis
 
