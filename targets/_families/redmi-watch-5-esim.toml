@@ -12,6 +12,7 @@ defines = [
   "-DCANOPUS_SUP_DISPLAY_WIDTH=432",
   "-DCANOPUS_SUP_DISPLAY_HEIGHT=514",
   "-DL2_EVENT_SLOTS=8u",
+  "-DCANOPUS_O65M_LOW_APP_IDS=1",
 ]
 prod_family = "redmi-watch-5-esim"
 private_symbols = false

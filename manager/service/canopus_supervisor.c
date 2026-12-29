@@ -1951,16 +1951,57 @@ int canopus_supervisor_add_module(struct canopus_supervisor_v1 *sup,
     return -1;
 }
 
+#if defined(CANOPUS_O65M_LOW_APP_IDS)
+/* Verified free app_id slots <= 0x55 (excluding 0x29 recorder and 0x54 Manager)
+ * on o65m 3.110.078 so lvx_pagemanager_prelaunch_check (0x60a49754) does not
+ * classify managed native module apps as QuickApps. */
+static const uint8_t k_o65m_native_app_ids[CANOPUS_SUP_NATIVE_APP_IDS] = {
+    0x47u, 0x48u, 0x49u, 0x4Au, 0x4Bu, 0x4Cu, 0x4Du, 0x50u,
+    0x51u, 0x55u, 0x37u, 0x38u, 0x39u, 0x3Au, 0x3Du, 0x3Eu,
+};
+#endif
+
+static uint8_t sup_native_app_id_at(uint32_t index)
+{
+#if defined(CANOPUS_O65M_LOW_APP_IDS)
+    return k_o65m_native_app_ids[index];
+#else
+    return (uint8_t)(CANOPUS_SUP_NATIVE_APP_FIRST_ID + index);
+#endif
+}
+
+static int sup_native_app_id_index(uint8_t id, uint32_t *out_index)
+{
+#if defined(CANOPUS_O65M_LOW_APP_IDS)
+    uint32_t i;
+    for (i = 0u; i < CANOPUS_SUP_NATIVE_APP_IDS; i++) {
+        if (k_o65m_native_app_ids[i] == id) {
+            if (out_index != 0) *out_index = i;
+            return 0;
+        }
+    }
+    return -1;
+#else
+    if (id < CANOPUS_SUP_NATIVE_APP_FIRST_ID) return -1;
+    uint32_t index = (uint32_t)id - CANOPUS_SUP_NATIVE_APP_FIRST_ID;
+    if (index >= CANOPUS_SUP_NATIVE_APP_IDS) return -1;
+    if (out_index != 0) *out_index = index;
+    return 0;
+#endif
+}
+
 int32_t canopus_supervisor_native_app_id(struct canopus_supervisor_v1 *sup,
                                         uint32_t slot)
 {
     struct canopus_sup_module_v1 *module;
     uint32_t id, i;
     uint8_t previous_id;
+    uint32_t idx;
     if (sup == 0 || slot >= CANOPUS_SUP_MODULE_SLOTS ||
         sup->modules[slot].state == 0u) return CANOPUS_SVC_ERR_STATE;
     module = &sup->modules[slot];
-    if (module->native_app_id != 0u) {
+    if (module->native_app_id != 0u &&
+        sup_native_app_id_index(module->native_app_id, 0) == 0) {
         if (sup->platform == 0 || sup->platform->native_app_id_in_use == 0)
             return module->native_app_id;
         int used = sup->platform->native_app_id_in_use(sup->platform_cookie,
@@ -1969,8 +2010,8 @@ int32_t canopus_supervisor_native_app_id(struct canopus_supervisor_v1 *sup,
         if (used == 0) return module->native_app_id;
     }
     previous_id = module->native_app_id;
-    for (id = CANOPUS_SUP_NATIVE_APP_FIRST_ID;
-         id < CANOPUS_SUP_NATIVE_APP_FIRST_ID + CANOPUS_SUP_NATIVE_APP_IDS; id++) {
+    for (idx = 0u; idx < CANOPUS_SUP_NATIVE_APP_IDS; idx++) {
+        id = sup_native_app_id_at(idx);
         for (i = 0u; i < CANOPUS_SUP_MODULE_SLOTS; i++) {
             if (sup->modules[i].state != 0u && sup->modules[i].native_app_id == id) break;
         }
@@ -2323,13 +2364,21 @@ static int sup_restore_registry(struct canopus_supervisor_v1 *sup,
             sup_registry_error_decode(flags);
         sup->modules[slot].starts = (uint8_t)(intent_word >> 8);
         sup->modules[slot].native_app_id = (uint8_t)(intent_word >> 16);
-        if (sup->modules[slot].native_app_id == CANOPUS_SUP_NATIVE_APP_LEGACY_ID) {
-            /* Migrate pre-0xCD managed assignments off legacy 0xCC (lyra_player). */
+        if (sup->modules[slot].native_app_id == CANOPUS_SUP_NATIVE_APP_LEGACY_ID
+#if defined(CANOPUS_O65M_LOW_APP_IDS)
+            || (sup->modules[slot].native_app_id >= CANOPUS_SUP_NATIVE_APP_FIRST_ID &&
+                sup->modules[slot].native_app_id <
+                    CANOPUS_SUP_NATIVE_APP_FIRST_ID + CANOPUS_SUP_NATIVE_APP_IDS)
+#endif
+        ) {
+            /* Migrate legacy 0xCC (and on o65m, pre-low-id 0xCD..0xDC) assignments
+             * so boot reallocates from the active safe app_id namespace. */
             sup->modules[slot].native_app_id = 0u;
         }
         if (sup->modules[slot].native_app_id != 0u) {
-            uint32_t index = (uint32_t)sup->modules[slot].native_app_id - CANOPUS_SUP_NATIVE_APP_FIRST_ID;
-            if (index >= CANOPUS_SUP_NATIVE_APP_IDS || (native_ids & (1u << index)) != 0u) {
+            uint32_t index = 0u;
+            if (sup_native_app_id_index(sup->modules[slot].native_app_id, &index) != 0 ||
+                (native_ids & (1u << index)) != 0u) {
                 sup->registry_restore_failed = 1u;
                 sup_enter_safe_mode(sup, CANOPUS_SAFE_MODE_STORE_CORRUPT);
                 return -1;

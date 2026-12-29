@@ -257,10 +257,16 @@ static uint8_t manager_session_ready;
 
 _Static_assert(CANOPUS_MANAGER_TARGET_APP_ID <= UINT16_C(0x00FF),
                "system launch animation requires an 8-bit app id");
+#if defined(CANOPUS_O65M_LOW_APP_IDS)
+_Static_assert(CANOPUS_MANAGER_TARGET_APP_ID <= UINT16_C(0x0055) &&
+               CANOPUS_MANAGER_TARGET_APP_ID != UINT16_C(0x0029),
+               "o65m Manager app id must stay <= 0x55 (non-QuickApp) and != 0x29");
+#else
 _Static_assert(CANOPUS_SUP_NATIVE_APP_FIRST_ID > CANOPUS_MANAGER_TARGET_APP_ID + 1u &&
                CANOPUS_SUP_NATIVE_APP_FIRST_ID + CANOPUS_SUP_NATIVE_APP_IDS - 1u <=
                    UINT16_C(0x00FF),
                "native identities need 8-bit app ids clear of the Manager and legacy demo");
+#endif
 _Static_assert(CANOPUS_LAUNCHER_ENTRIES == 8u, "one label callback per launcher entry");
 #if !defined(CANOPUS_MGR_BAND11) || defined(CANOPUS_MGR_V8_RECORDS)
 _Static_assert(sizeof(struct canopus_target_page) == 116,
@@ -947,6 +953,14 @@ static int manager_page_on_resume(struct canopus_target_page *page)
         return -1;
     }
     canopus_manager_target_record.resume_count += 1u;
+    if (page->root_object != NULL && context->view.root != page->root_object) {
+        canopus_ui_host_attach(&context->view, page->root_object, page,
+                               &manager_view_hooks,
+                               (uint32_t)page->page_id == CANOPUS_TARGET_PAGE_OVERVIEW
+                                   ? CANOPUS_UI_HOST_ROOT_PAGE : 0u);
+        canopus_ui_host_bind(&context->view, &context->native.ui);
+        canopus_manager_target_record.root_object = (uintptr_t)page->root_object;
+    }
     canopus_ui_host_set_interactive(&context->view, 1);
     if (manager_session_ready && target_refresh_model() == 0 &&
         target_select_page_view(context) == 0) {
@@ -1117,7 +1131,11 @@ static int module_page_bind_ui(struct canopus_target_module_page *page, void *ro
         sup->platform_cookie, sizeof(*page->ui));
     if (page->ui == NULL) return -1;
     (void)canopus_supervisor_ui_pump_ensure(sup);
-    if (!page->view.active)
+    if (root == NULL) {
+        module_page_drop_ui(page);
+        return -1;
+    }
+    if (!page->view.active || page->view.root != root)
         canopus_ui_host_attach(&page->view, root, page->page, &module_view_hooks, 0u);
     if (canopus_ui_context_init(page->ui, &canopus_ui_host_backend,
                                 &page->view, module_page_event, page) !=
@@ -1375,10 +1393,13 @@ static int module_page_on_resume(struct canopus_target_page *page)
         module_navigation.route = launcher->closing ? 0u : launcher->pending_route - 1u;
         return 0;
     }
-    /* on_resume does not promise a live root on the descriptor, so use the one
-     * the page handed to on_create; the firmware keeps it for the page's
-     * lifetime either way. */
-    { int rc = module_page_bind_ui(slot_page, slot_page->root);
+    /* Prefer the live descriptor root (+0x30): o65m can reclaim and recreate
+     * page->root_object across pause/resume while module_page_on_pause keeps
+     * view.active=1, so reusing a stale slot_page->root causes UAF in LVGL. */
+    { void *live_root = page->root_object != NULL ? page->root_object : slot_page->root;
+      if (live_root == NULL) return -1;
+      slot_page->root = live_root;
+      int rc = module_page_bind_ui(slot_page, live_root);
       if (launcher != NULL && (rc != 0 || launcher->pending_route == slot_page->route + 1u)) launcher->pending_route = 0u;
       return rc; }
 }

@@ -3,7 +3,16 @@
 
 #include <stdint.h>
 
+#ifndef CANOPUS_MANAGER_TARGET_APP_ID
+#if defined(CANOPUS_O65M_LOW_APP_IDS)
+/* o65m 3.110.078 lvx_pagemanager_prelaunch_check (0x60a49754) treats every
+ * app_id > 0x55 as a QuickApp and dereferences page->qapp_ctx (+0x04)+0x3b
+ * whenever a QuickApp is resident in background. Use verified free slot 0x54. */
+#define CANOPUS_MANAGER_TARGET_APP_ID UINT16_C(0x0054)
+#else
 #define CANOPUS_MANAGER_TARGET_APP_ID UINT16_C(0x00CA)
+#endif
+#endif
 #define CANOPUS_MANAGER_TARGET_PAGE_ID UINT16_C(0)
 #define CANOPUS_MANAGER_TARGET_MAGIC UINT32_C(0x434E5431) /* "CNT1" */
 #define CANOPUS_MANAGER_TARGET_BUILD_ID UINT32_C(0x26081202)
